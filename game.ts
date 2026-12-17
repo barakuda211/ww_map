@@ -1,0 +1,131 @@
+import atlas from 'world-atlas/countries-110m.json'
+import {feature} from 'topojson-client'
+import type {Topology,GeometryCollection} from 'topojson-specification'
+import iso from 'i18n-iso-countries'
+import ru from 'i18n-iso-countries/langs/ru.json'
+iso.registerLocale(ru)
+type XY=[number,number]
+export type Unit={id:number,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number}
+const topo=atlas as unknown as Topology<{countries:GeometryCollection}>
+const raw=feature(topo,topo.objects.countries).features
+export const names:Record<string,string>={US:'США',RU:'Россия',GB:'Британия',CN:'Китай'}
+export const land:{code:string,polygon:XY[]}[]=[]
+export const cores:Unit[]=[], bots:Unit[]=[]
+let seed=716
+const random=()=> (seed=seed*16807%2147483647)/2147483647
+function pick<T>(a:T[]){return a[Math.floor(random()*a.length)]}
+const project=(x:number,y:number):XY=>[x,-y*1.22]
+function inside([x,y]:XY,p:XY[]){
+ let ok=false
+ for(let i=0,j=p.length-1;i<p.length;j=i++){
+  const [a,b]=p[i],[c,d]=p[j]
+  if((b>y)!=(d>y)&&x<(c-a)*(y-b)/(d-b)+a)ok=!ok
+ }
+ return ok
+}
+const fixed:Record<string,XY>={US:[-97,38],RU:[38,56],BR:[-49,-15],CA:[-105,54],AU:[135,-26],CN:[108,34],IN:[78,22],JP:[139,36],ZA:[25,-29],DE:[10,51],EG:[31,27]}
+for(const f of raw){
+ const g=f.geometry
+ if(!g||!(g.type==='Polygon'||g.type==='MultiPolygon')||f.id==='010')continue
+ const code=iso.numericToAlpha2(String(f.id))||String((f.properties as {name:string})?.name)
+ // Unwrap rings that cross the date line, then clip each copy at the map edge.
+ const rings=(g.type==='Polygon'?[g.coordinates]:g.coordinates).flatMap(p=>{
+  let prev=p[0][0][0]
+  const ring=p[0].map(([x,y])=>{
+   prev=x+360*Math.round((prev-x)/360)
+   return project(prev,y)
+  })
+  return [-360,0,360].map(offset=>ring.map(([x,y]):XY=>[Math.max(-180,Math.min(180,x+offset)),y]))
+   .filter(r=>r.some(([x])=>Math.abs(x)<180))
+ })
+ for(const polygon of rings)land.push({code,polygon})
+ if(!f.id)continue
+ names[code]??=iso.getName(code,'ru')||String((f.properties as {name:string})?.name)
+ const pieces=rings.map(p=>{
+  const xs=p.map(a=>a[0]),ys=p.map(a=>a[1])
+  const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
+  return {x,y,w,h,p,area:w*h}
+ }).sort((a,b)=>b.area-a.area)
+ const {x,y,w,h,p,area}=pieces[0]
+ function point():XY{
+  for(let i=0;i<200;i++){
+   const a:XY=[x+w*random(),y+h*random()]
+   if(inside(a,p))return a
+  }
+  return p[0]
+ }
+ const pos=fixed[code]?project(...fixed[code]):point()
+ const hp=code==='RU'?10000:Math.floor(3500+random()*6500)
+ cores.push({id:-cores.length-1,team:code,pos,hp,max:10000,core:true,revive:0})
+ for(let i=0;i<Math.min(94,Math.ceil(Math.sqrt(area)*1.12));i++)
+  bots.push({id:1000+bots.length,team:code,pos:point(),hp:100,max:100,core:false,revive:0})
+}
+export const home=cores.find(c=>c.team==='RU')!
+export const me:Unit={id:4821,pos:project(65,57),team:'RU',hp:100,max:100,core:false,target:cores.find(c=>c.team==='US'),revive:0}
+export const players=[me,...bots]
+export const coreOf=new Map(cores.map(c=>[c.team,c]))
+export const rogue=(u:Unit)=>!coreOf.get(u.team)?.hp
+export const enemy=(u:Unit)=>!!u.hp&&u!==me&&(rogue(me)?!u.core:u.team!==me.team)
+export const label=(u:Unit)=>u.core?names[u.team]:'№'+u.id+' · '+names[u.team]
+export const state={tick:0,defend:false,damage:0,kills:0,events:[] as {time:number,msg:string,kind:string}[]}
+function log(msg:string,kind='hit'){
+ state.events.unshift({time:state.tick,msg,kind})
+ state.events.length=Math.min(4,state.events.length)
+}
+function choose(b:Unit){
+ if(rogue(b)||random()<.12){
+  for(let i=0;i<10;i++){
+   const t=pick(players)
+   if(t.hp&&t!==b&&(rogue(b)||t.team!==b.team))return t
+  }
+  if(rogue(b))return undefined
+ }
+ return pick(cores.filter(c=>c.team!==b.team&&c.hp))
+}
+for(const b of bots)b.target=choose(b)
+export function attackers(){return bots.filter(b=>b.hp&&(b.target===home||b.target===me))}
+function guard(){me.target=attackers().sort((a,b)=>Number(b.target===me)-Number(a.target===me)||a.hp-b.hp)[0]}
+export function command(t?:Unit){
+ if(!me.hp||t&&!enemy(t))return
+ state.defend=!t
+ if(t)me.target=t
+ else guard()
+ log(t?'Ваша цель — '+label(t):'Включена защита','own')
+}
+for(const b of bots.filter(b=>['US','BR','JP'].includes(b.team)&&b.target!==home).slice(0,2))b.target=home
+log('Сервер России под атакой','hit')
+log('Ваша цель — США','own')
+export function step(){
+ state.tick++
+ if(state.defend&&(!me.target?.hp||![me,home].includes(me.target.target!)))guard()
+ const hits=new Map<Unit,Unit[]>()
+ for(const b of players){
+  if(!b.hp){
+   if(b!==me&&b.revive<=state.tick){b.hp=100;b.target=choose(b)}
+   continue
+  }
+  if(b!==me&&(!b.target?.hp||random()<0.003||rogue(b)&&b.target.core))b.target=choose(b)
+  const t=b.target
+  if(!t?.hp)continue
+  if(!hits.has(t))hits.set(t,[])
+  hits.get(t)!.push(b)
+ }
+ for(const [t,group] of hits){
+  const dmg=t.core?1:5
+  if(group.includes(me))state.damage+=Math.min(t.hp,dmg)
+  t.hp=Math.max(0,t.hp-dmg*group.length)
+  if(t.hp)continue
+  if(t.core)log(names[t.team]+' — сервер отключён')
+  else {
+   t.target=undefined;t.revive=state.tick+60
+   if(group.includes(me)){state.kills++;log('Вы уничтожили ноду №'+t.id,'own')}
+   if(t===me)log('Ваша нода уничтожена')
+  }
+ }
+ if(rogue(me)){state.defend=false;if(me.target?.core)me.target=undefined}
+ if(me.target&&!me.target.hp)me.target=undefined
+ if(state.tick%8===0){
+  const b=pick(bots.filter(b=>b.hp&&b.target?.core&&b.target.hp))
+  if(b)log(names[b.team]+' → '+names[b.target!.team])
+ }
+}

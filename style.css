@@ -1,0 +1,60 @@
+*{box-sizing:border-box}
+:root{font:14px 'Manrope Variable',Arial,sans-serif;color:#eef6ff;--cyan:#62eaff;--green:#41edb7;--line:#25394a;font-variant-numeric:tabular-nums}
+body{overflow:hidden}
+header,nav,.stats,.stats>div,b,.line,.brand,button,aside,.server,.feed>div{display:flex;align-items:center}
+header{height:74px;padding:0 2.2vw;justify-content:space-between;border-bottom:1px solid var(--line);background:#091320}
+.brand{font:italic 1000 23px Arial;letter-spacing:-1px}
+.brand svg{margin-right:12px}
+.brand span,.brand svg,b svg,.stats svg,.server svg{color:var(--cyan)}
+nav,b,.stats>div,.server,button{gap:9px}
+.stats{gap:3vw;font-weight:800;font-size:16px}
+.stats>div+div{border-left:1px solid var(--line);padding-left:3vw}
+small,time{color:#97abc0;font-weight:500;font-size:13px}
+nav small{margin-right:10px}
+i,aside span:before{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:100%;box-shadow:0 0 9px #35ecb980}
+button{color:inherit;background:#101e2e;border:1px solid #293d51;border-radius:9px;min-width:37px;height:37px;justify-content:center;cursor:pointer;font-size:14px;font-family:inherit;font-weight:750}
+button:hover{background:#213749;color:var(--cyan)}
+button:disabled{opacity:.6}
+svg:not(.brand svg){width:18px;height:18px}
+main{position:relative;height:calc(100dvh - 74px);background:linear-gradient(#38587a16 1px,transparent 1px),linear-gradient(90deg,#38587a16 1px,transparent 1px),radial-gradient(ellipse at 50% 40%,#0b1c2d,#040b14 86%);background-size:50px 50px,50px 50px,auto}
+.beams{position:absolute;width:100%;height:100%;pointer-events:none}
+aside,.tools,.panel,.feed,.server{position:absolute;z-index:2}
+aside{top:21px;left:2.2vw;gap:21px;color:#b5c6db;font-size:12px;font-weight:650;pointer-events:none}
+aside span:before{content:'';margin-right:8px;vertical-align:1px}
+aside span:nth-child(2):before,.hit{background:#ff4f62;box-shadow:0 0 8px #ff4f6277}
+aside span:nth-child(3):before{background:#b275ff;box-shadow:none}
+aside span:last-child:before{background:transparent;border:2px solid #ffd06e;box-shadow:none;vertical-align:0}
+.tools{right:2.2vw;top:43%;transform:translateY(-50%);display:grid;gap:6px}
+.tools button{width:40px;height:40px}
+.tools button:last-child{margin-top:5px;color:var(--cyan)}
+.panel,.feed,article{background:#0b1725f5;border:1px solid #294054;box-shadow:0 10px 38px #0004;border-radius:15px;padding:18px 20px;bottom:16px}
+.panel{left:2.2vw;width:303px}
+.line{justify-content:space-between}
+em{color:var(--green);font:inherit;font-weight:700;font-size:12px}
+.hp{margin:12px 0}
+.hp>div{width:61%;height:6px;background:#1f3641;border-radius:5px}
+.hp>div>div{background:var(--green);height:100%;border-radius:5px;box-shadow:0 0 12px #41edb755}
+.target{padding-top:12px;border-top:1px solid var(--line)}
+.target svg{color:#ff6274}
+.numbers{margin:9px 0 15px;color:#97abc0;font-size:12px}
+.numbers strong{color:white;margin-left:4px}
+.panel button,article button:last-child{color:var(--cyan);width:100%;background:#102e3e;border-color:#235767}
+.panel button:hover,article button:last-child:hover{background:#19465d}
+.feed{right:2.2vw;width:310px;pointer-events:none}
+.feed b{margin-bottom:12px}
+.feed>div{gap:11px;font-size:12px;line-height:21px;white-space:nowrap;overflow:hidden}
+time{font:12px monospace}
+.feed i{width:6px;height:6px;flex-shrink:0}
+.server{right:2.2vw;top:20px;font-size:13px;pointer-events:none}
+.server strong{color:var(--green)}
+.shade{position:fixed;inset:0;background:#01060cb0;display:grid;place-items:center;z-index:10}
+article{width:min(440px,95vw);max-height:90dvh;overflow:auto;line-height:1.55}
+article button:first-child{float:right}h2{margin:0}p{color:#bccedf}
+@media(max-width:950px){.stats small,nav small,nav i,.feed{display:none}.stats,.stats>div+div{gap:8px;padding:0;border:0}.stats>div{font-size:13px}}
+@media(max-width:680px){
+ header{height:58px}.brand{font-size:16px}.brand svg{width:24px;margin-right:5px}
+ main{height:calc(100dvh - 58px)}.stats>div:not(:last-child){display:none}
+ nav{gap:3px}button{min-width:32px;height:33px}aside{font-size:10px;gap:10px;top:10px}.server{top:37px;left:3vw}
+ .panel{bottom:12px;left:3vw;width:94vw;padding:12px 15px}
+ .tools{top:28%}.tools button{width:33px;height:33px}
+}
