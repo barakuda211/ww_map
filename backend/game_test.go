@@ -66,7 +66,13 @@ func TestExpiryAndReset(t *testing.T) {
 
 func TestWebSocket(t *testing.T) {
 	h := newHub()
-	s := httptest.NewServer(http.HandlerFunc(h.socket))
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Simulate a connection from another country on the return visit.
+		if _, err := r.Cookie("nodewar_session"); err == nil {
+			r.RemoteAddr = "8.8.8.8:443"
+		}
+		h.socket(w, r)
+	}))
 	defer s.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -84,6 +90,16 @@ func TestWebSocket(t *testing.T) {
 		var f frame
 		if err := wsjson.Read(ctx, c, &f); err != nil || len(f.Units) < len(teams)+len(botTeams)+1 || f.You < humanStart {
 			t.Fatal("bad welcome", err)
+		}
+		if cookie != "" {
+			if len(f.Leaders) != 1 || f.Leaders[0].ID != f.You || f.Leaders[0].Damage < 5 || f.Leaders[0].Team != "US" {
+				t.Fatal("missing score after move", f.Leaders)
+			}
+			for _, p := range f.Units {
+				if p.ID == f.You && (p.Team != "US" || p.Target != 0) {
+					t.Fatal("invalid target after move")
+				}
+			}
 		}
 		return c, res.Cookies()[0], f.You
 	}

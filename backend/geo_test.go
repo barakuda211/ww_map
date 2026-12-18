@@ -43,7 +43,7 @@ func TestStableProfile(t *testing.T) {
 		t.Fatal("generation")
 	}
 	check := func() {
-		p = w.joinCountry("one", "FR")
+		p = w.joinCountry("one", "DE")
 		if p.Team != "DE" || p.ID != id || p.Name != name || *p.Coords != pos {
 			t.Fatalf("profile changed %+v", p)
 		}

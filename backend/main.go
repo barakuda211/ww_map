@@ -32,16 +32,17 @@ func newHub() *hub {
 }
 
 type frame struct {
-	Tick    int    `json:"tick"`
-	You     int    `json:"you,omitempty"`
-	Units   []unit `json:"units"`
-	Removed []int  `json:"removed,omitempty"`
+	Leaders []score `json:"leaders"`
+	Tick    int     `json:"tick"`
+	You     int     `json:"you,omitempty"`
+	Units   []unit  `json:"units"`
+	Removed []int   `json:"removed,omitempty"`
 }
 
 func encode(f frame) []byte { b, _ := json.Marshal(f); return b }
 
 func (h *hub) publish() {
-	f := frame{Tick: h.game.Tick, Units: []unit{}}
+	f := frame{Tick: h.game.Tick, Units: []unit{}, Leaders: h.game.leaders()}
 	for id, p := range h.game.Units {
 		if h.previous[id] != *p {
 			f.Units = append(f.Units, *p)
@@ -127,7 +128,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	p.sockets++
 	p.Online = true
 	h.publish()
-	f := frame{You: p.ID, Tick: h.game.Tick}
+	f := frame{You: p.ID, Tick: h.game.Tick, Leaders: h.game.leaders()}
 	for _, u := range h.game.Units {
 		f.Units = append(f.Units, *u)
 	}

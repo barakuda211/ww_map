@@ -40,6 +40,7 @@ type unit struct {
 	Revive           int    `json:"revive,omitempty"`
 	Defend           bool   `json:"defend,omitempty"`
 	Damage           int    `json:"damage,omitempty"`
+	BotDamage        int    `json:"botDamage,omitempty"`
 	Kills            int    `json:"kills,omitempty"`
 	Killer           int    `json:"killer,omitempty"`
 	KillerTeam       string `json:"killerTeam,omitempty"`
@@ -64,6 +65,7 @@ type world struct {
 const profileTTL = 30 * 24 * time.Hour
 
 type profile struct {
+	Damage int
 	ID     int
 	Team   string
 	Coords *point
@@ -94,8 +96,7 @@ func (w *world) join(key string) *unit {
 }
 func (w *world) joinCountry(key, country string) *unit {
 	if p := w.sessions[key]; p != nil {
-		// Old snapshots predate GeoIP. Migrate once without resetting combat stats.
-		if p.Coords == nil {
+		if p.Coords == nil || (w.cores[country] != nil && country != p.Team) {
 			if w.cores[country] != nil {
 				p.Team = country
 			}
@@ -108,6 +109,8 @@ func (w *world) joinCountry(key, country string) *unit {
 			}
 			if w.cores[p.Team].HP == 0 {
 				p.Defend = false
+			} else if p.Defend {
+				w.guard(p)
 			}
 		}
 		return p
@@ -118,7 +121,10 @@ func (w *world) joinCountry(key, country string) *unit {
 	saved := w.dormant[key]
 	delete(w.dormant, key)
 	if saved.Until > time.Now().Unix() {
-		p := &unit{ID: saved.ID, Name: nodeName(saved.ID), Team: saved.Team, Coords: saved.Coords, HP: maxHP, expires: w.Tick + 30}
+		if w.cores[country] != nil && country != saved.Team {
+			saved.Team, saved.Coords = country, randomPoint(country)
+		}
+		p := &unit{ID: saved.ID, Name: nodeName(saved.ID), Team: saved.Team, Coords: saved.Coords, Damage: saved.Damage, HP: maxHP, expires: w.Tick + 30}
 		w.sessions[key] = p
 		w.Units[p.ID] = p
 		return p
@@ -211,7 +217,7 @@ func (w *world) step() {
 	for k, p := range w.sessions {
 		if !p.Online && p.expires <= w.Tick {
 			if p.Coords != nil {
-				w.dormant[k] = profile{p.ID, p.Team, p.Coords, time.Now().Add(profileTTL - offlineLifetime*time.Second).Unix()}
+				w.dormant[k] = profile{Damage: p.Damage, ID: p.ID, Team: p.Team, Coords: p.Coords, Until: time.Now().Add(profileTTL - offlineLifetime*time.Second).Unix()}
 			}
 			delete(w.Units, p.ID)
 			delete(w.sessions, k)
@@ -266,8 +272,10 @@ func (w *world) step() {
 				break
 			}
 			p := w.Units[attacker]
-			p.Pressure += min(dmg, t.HP)
-			p.Damage += min(dmg, t.HP)
+			hit := min(dmg, t.HP)
+			p.Pressure += hit
+			p.Damage += hit
+			w.credit(p, hit)
 			t.HP = max(0, t.HP-dmg)
 			if t.HP == 0 {
 				if id > 0 {
@@ -292,6 +300,10 @@ func (w *world) step() {
 		fresh.next = w.next
 		fresh.sessions = w.sessions
 		fresh.dormant = w.dormant
+		for k, p := range fresh.dormant {
+			p.Damage = 0
+			fresh.dormant[k] = p
+		}
 		for _, p := range w.sessions {
 			*p = unit{ID: p.ID, Name: p.Name, Coords: p.Coords, Team: p.Team, HP: maxHP, Online: p.Online, sockets: p.sockets, expires: max(0, p.expires-w.Tick)}
 			fresh.Units[p.ID] = p

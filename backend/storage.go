@@ -27,7 +27,7 @@ type snapshot struct {
 }
 
 func (w *world) snapshot() ([]byte, error) {
-	s := snapshot{1, w.Tick, w.next, w.Units, make(map[string]sessionState, len(w.sessions)), w.dormant}
+	s := snapshot{2, w.Tick, w.next, w.Units, make(map[string]sessionState, len(w.sessions)), w.dormant}
 	for key, u := range w.sessions {
 		expires := u.expires
 		if u.Online {
@@ -42,7 +42,7 @@ func restore(data []byte) (*world, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, err
 	}
-	if s.Version != 1 || s.Next < humanStart || s.Tick < 0 || s.Tick >= 86400 {
+	if (s.Version != 1 && s.Version != 2) || s.Next < humanStart || s.Tick < 0 || s.Tick >= 86400 {
 		return nil, errors.New("unsupported or invalid snapshot")
 	}
 	w := newWorld()
@@ -64,6 +64,14 @@ func restore(data []byte) (*world, error) {
 		w.cores[team] = saved
 	}
 	w.Units = s.Units
+	if s.Version == 1 {
+		// Existing rounds stored individual totals only.
+		for _, p := range w.Units {
+			if p.ID > 0 {
+				w.credit(p, p.Damage)
+			}
+		}
+	}
 	w.Tick = s.Tick
 	w.next = s.Next
 	for key, p := range s.Dormant {

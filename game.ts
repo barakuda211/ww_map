@@ -7,7 +7,7 @@ import iso from 'i18n-iso-countries'
 import ru from 'i18n-iso-countries/langs/ru.json'
 iso.registerLocale(ru)
 type XY=[number,number]
-export type Unit={id:number,name?:string,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean,killer?:number,killerTeam?:string,pressure?:number}
+export type Unit={damage?:number,botDamage?:number,id:number,name?:string,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean,killer?:number,killerTeam?:string,pressure?:number}
 export const multiplayer=location.hostname!=='barakuda211.github.io' && !new URLSearchParams(location.search).has('demo')
 const topo=atlas as unknown as Topology<{countries:GeometryCollection}>
 const raw=feature(topo,topo.objects.countries).features
@@ -132,6 +132,10 @@ export function step(){
   for(const a of group.sort((a,b)=>a.id-b.id)){
    const hit=Math.min(t.hp,dmg)
    a.pressure=(a.pressure??0)+hit
+   a.damage=(a.damage??0)+hit
+   const country=coreOf.get(a.team)!
+   country.damage=(country.damage??0)+hit
+   if(a!==me)country.botDamage=(country.botDamage??0)+hit
    if(a===me)state.damage+=hit
    t.hp-=hit
    killer=a
@@ -154,8 +158,10 @@ export function step(){
  }
 }
 
-type RemoteUnit={id:number,coords?:XY,name?:string,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number,killer?:number,killerTeam?:string,pressure?:number}
-type Frame={tick:number,you?:number,units:RemoteUnit[],removed?:number[]}
+type RemoteUnit={botDamage?:number,id:number,coords?:XY,name?:string,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number,killer?:number,killerTeam?:string,pressure?:number}
+export type Score={id:number,team:string,damage:number}
+export let leaders:Score[]=[]
+type Frame={leaders:Score[],tick:number,you?:number,units:RemoteUnit[],removed?:number[]}
 export const network={connected:false,ready:false}
 const byId=new Map<number,Unit>()
 let socket:WebSocket|undefined
@@ -172,6 +178,7 @@ function receive(frame:Frame){
  }
  if(frame.tick<state.tick&&!first)log('Начался новый раунд','own')
  state.tick=frame.tick
+ leaders=frame.leaders??[]
  for(const id of frame.removed??[])byId.delete(id)
  for(const d of frame.units){
   const human=d.id>=4821
@@ -187,7 +194,8 @@ function receive(frame:Frame){
    if(human&&unit!==me&&d.online&&!unit.online)log('В сети '+nodeName(d.id)+' · '+names[d.team],'own')
   }
   if(d.coords)unit.pos=project(...d.coords)
-  Object.assign(unit,{id:d.id,name:d.name,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0,killer:d.killer,killerTeam:d.killerTeam,pressure:d.pressure??0})
+  if(unit===me&&network.ready&&unit.team!==d.team&&(!first||unit.name===d.name))log('Новая страна — '+names[d.team],'own')
+  Object.assign(unit,{id:d.id,damage:d.damage??0,botDamage:d.botDamage??0,name:d.name,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0,killer:d.killer,killerTeam:d.killerTeam,pressure:d.pressure??0})
   if(unit===me){
    home=core
    if(!d.coords)unit.pos=position(d.team,d.id)
