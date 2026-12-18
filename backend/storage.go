@@ -18,6 +18,7 @@ type sessionState struct {
 	Expires int
 }
 type snapshot struct {
+	Plans    map[int]botPlan
 	Version  int
 	Tick     int
 	Next     int
@@ -27,7 +28,7 @@ type snapshot struct {
 }
 
 func (w *world) snapshot() ([]byte, error) {
-	s := snapshot{2, w.Tick, w.next, w.Units, make(map[string]sessionState, len(w.sessions)), w.dormant}
+	s := snapshot{Plans: w.plans, Version: 2, Tick: w.Tick, Next: w.next, Units: w.Units, Sessions: make(map[string]sessionState, len(w.sessions)), Dormant: w.dormant}
 	for key, u := range w.sessions {
 		expires := u.expires
 		if u.Online {
@@ -73,6 +74,9 @@ func restore(data []byte) (*world, error) {
 		}
 	}
 	w.Tick = s.Tick
+	if s.Plans != nil {
+		w.plans = s.Plans
+	}
 	w.next = s.Next
 	for key, p := range s.Dormant {
 		if p.Until <= time.Now().Unix() {

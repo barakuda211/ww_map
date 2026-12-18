@@ -23,6 +23,8 @@ func init() {
 }
 
 const (
+	boostDuration   = 5
+	boostCooldown   = 120
 	maxHP           = 100
 	coreHP          = 10000
 	cooldown        = 60
@@ -31,6 +33,7 @@ const (
 )
 
 type unit struct {
+	BoostReady       int    `json:"boostReady,omitempty"`
 	ID               int    `json:"id"`
 	Team             string `json:"team"`
 	Name             string `json:"name,omitempty"`
@@ -54,6 +57,7 @@ type command struct {
 	Target int    `json:"target"`
 }
 type world struct {
+	plans    map[int]botPlan
 	Tick     int           `json:"tick"`
 	Units    map[int]*unit `json:"units"`
 	cores    map[string]*unit
@@ -73,7 +77,7 @@ type profile struct {
 }
 
 func newWorld() *world {
-	w := &world{Units: map[int]*unit{}, cores: map[string]*unit{}, sessions: map[string]*unit{}, next: humanStart}
+	w := &world{plans: make(map[int]botPlan), Units: map[int]*unit{}, cores: map[string]*unit{}, sessions: map[string]*unit{}, next: humanStart}
 	w.dormant = make(map[string]profile)
 	for i, t := range teams {
 		c := &unit{ID: -1 - i, Team: t, HP: coreHP}
@@ -175,6 +179,11 @@ func (w *world) guard(p *unit) {
 func (w *world) apply(p *unit, c command) bool {
 	oldTarget := p.Target
 	switch c.Action {
+	case "boost":
+		if p.BoostReady > w.Tick || !w.valid(p, w.Units[p.Target]) {
+			return false
+		}
+		p.BoostReady = w.Tick + boostDuration + boostCooldown
 	case "stop":
 		if p.HP == 0 {
 			return false
@@ -261,11 +270,16 @@ func (w *world) step() {
 				break
 			}
 			p := w.Units[attacker]
-			hit := min(dmg, t.HP)
+			power := dmg
+			// Commands received at tick T affect hits T+1 through T+5.
+			if w.Tick <= p.BoostReady-boostCooldown {
+				power *= 2
+			}
+			hit := min(power, t.HP)
 			p.Pressure += hit
 			p.Damage += hit
 			w.credit(p, hit)
-			t.HP = max(0, t.HP-dmg)
+			t.HP -= hit
 			if t.HP == 0 {
 				if id > 0 {
 					p.Kills++
@@ -306,4 +320,5 @@ func (w *world) step() {
 		}
 	}
 	w.pruneTargets()
+	w.botBoosts()
 }

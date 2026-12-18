@@ -198,6 +198,10 @@ func TestStopAndRegen(t *testing.T) {
 func TestBotResponse(t *testing.T) {
 	w := newWorld()
 	bot := w.Units[1000]
+	// Keep unrelated bots from making their own counterattacks during the delay.
+	for i := 1; i < len(botTeams); i++ {
+		delete(w.Units, 1000+i)
+	}
 	team := "US"
 	if team == bot.Team {
 		team = "DE"
@@ -207,13 +211,142 @@ func TestBotResponse(t *testing.T) {
 	friend.Target = w.cores[team].ID
 	for _, id := range []int{w.cores[bot.Team].ID, friend.ID} {
 		a.Target = id
-		for i := range botTeams {
-			u := w.Units[1000+i]
-			u.Target = w.cores[team].ID
+		bot.Target = w.cores[team].ID
+		w.bots()
+		plan := w.plans[bot.ID]
+		if bot.Target == a.ID || plan.ReactAt <= w.Tick || plan.ReactAt > w.Tick+4 {
+			t.Fatal("missing delay", plan)
 		}
+		w.Tick = plan.ReactAt
 		w.bots()
 		if bot.Target != a.ID {
 			t.Fatal("no retaliation", id)
 		}
+	}
+}
+
+func TestBoostWindow(t *testing.T) {
+	w := quietWorld()
+	a, b := w.join("a"), w.join("b")
+	a.Online = true
+	b.Online = true
+	boost := command{Action: "boost"}
+	if w.apply(a, boost) {
+		t.Fatal("idle boost")
+	}
+	b.Target = w.cores[a.Team].ID
+	a.Target = b.ID
+	if !w.apply(a, boost) || !w.apply(b, boost) || w.apply(a, boost) {
+		t.Fatal("activation")
+	}
+	for range 2 {
+		w.step()
+	}
+	data, err := w.snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err = restore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b = w.join("a"), w.join("b")
+	for range 3 {
+		w.step()
+	}
+	if a.Damage != 50 || b.HP != 50 || b.Damage != 10 {
+		t.Fatal("five boosted hits", a, b)
+	}
+	w.step()
+	if a.Damage != 55 || b.Damage != 11 {
+		t.Fatal("boost overrun")
+	}
+	w.apply(a, command{Action: "stop"})
+	a.Target = w.cores[b.Team].ID
+	for w.Tick < 125 {
+		if w.apply(a, boost) {
+			t.Fatal("early reuse", w.Tick)
+		}
+		w.step()
+	}
+	if !w.apply(a, boost) {
+		t.Fatal("cooldown")
+	}
+}
+func TestDirectBotChoice(t *testing.T) {
+	for _, retreat := range []bool{false, true} {
+		w := newWorld()
+		bot := w.Units[1000]
+		team := "US"
+		if bot.Team == team {
+			team = "DE"
+		}
+		a := w.joinCountry("attacker", team)
+		a.Target = bot.ID
+		w.bots()
+		plan := w.plans[bot.ID]
+		if plan.Attacker != a.ID || plan.Victim != bot.ID || plan.ReactAt < 1 || plan.ReactAt > 4 {
+			t.Fatal(plan)
+		}
+		plan.Retreat = retreat
+		w.plans[bot.ID] = plan
+		data, err := w.snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err = restore(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bot = w.Units[1000]
+		a = w.join("attacker")
+		if w.plans[bot.ID] != plan {
+			t.Fatal("lost decision")
+		}
+		w.Tick = plan.ReactAt
+		w.bots()
+		w.pruneTargets()
+		if retreat {
+			if bot.Target != 0 || a.Target != 0 || w.plans[bot.ID].RestUntil <= w.Tick {
+				t.Fatal("retreat")
+			}
+		} else if bot.Target != a.ID {
+			t.Fatal("counterattack")
+		}
+	}
+}
+
+func TestBoostedLastHit(t *testing.T) {
+	w := quietWorld()
+	p, q := w.join("one"), w.join("two")
+	q.Target = w.cores[p.Team].ID
+	q.HP = 7
+	p.Target = q.ID
+	w.apply(p, command{Action: "boost"})
+	w.step()
+	if q.HP != 0 || p.Damage != 7 || p.Kills != 1 || w.cores[p.Team].Damage != 7 {
+		t.Fatal("boost overkill")
+	}
+}
+
+func TestBotCancelsPendingResponse(t *testing.T) {
+	w := newWorld()
+	bot := w.Units[1000]
+	team := "US"
+	if team == bot.Team {
+		team = "DE"
+	}
+	a := w.joinCountry("attacker", team)
+	a.Target = bot.ID
+	w.bots()
+	plan := w.plans[bot.ID]
+	if plan.Attacker != a.ID {
+		t.Fatal("no pending response")
+	}
+	w.apply(a, command{Action: "stop"})
+	w.Tick = plan.ReactAt
+	w.bots()
+	if w.plans[bot.ID].Attacker == a.ID || w.plans[bot.ID].RestUntil > w.Tick || bot.Target == a.ID {
+		t.Fatal("stale response")
 	}
 }

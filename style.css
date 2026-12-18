@@ -179,3 +179,17 @@ aside span:last-child:before{background:transparent;border:1.5px solid #9faec7;b
  .panel{width:290px}
  .server{max-width:40vw}
 }
+
+.combat-actions{display:flex;align-items:center;gap:7px}
+.panel .combat-actions button{flex:1;min-width:0;font-size:12px;gap:5px;padding:0 4px;line-height:1.15}
+.panel .combat-actions svg{width:15px;height:15px;flex-shrink:0}
+.panel .combat-actions .boost{flex:0 0 86px;color:#ffdb78;border-color:#956a30;background:#35291d;font-variant-numeric:tabular-nums}
+.panel .boost:hover:enabled,.panel .boost.boosted{background:#ffdb78;color:#261c0b;opacity:1;box-shadow:0 0 16px #f4b43448}
+.panel .boost:disabled{cursor:default}
+.duel{margin:8px 0;font-size:11px}
+.duel strong:first-child{color:var(--cyan)}
+.duel strong:last-child{color:#ff879b}
+.split{margin-top:5px;height:9px;border-radius:4px;overflow:hidden;background:#ff647e}
+.split div{background:var(--cyan);height:100%;border-right:2px solid #071727;transition:width .2s}
+@media(max-height:790px){.panel:has(.duel) .rivals{max-height:46px}.panel:has(.duel) .numbers{margin:6px 0}}
+@media(max-height:580px){.duel{margin:4px 0}.panel:has(.duel) .target{font-size:11px}.panel:has(.duel) .vitals{margin:3px 0}}

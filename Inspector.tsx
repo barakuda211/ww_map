@@ -1,5 +1,5 @@
 import {Crosshair,Server,Shield,Scan,Skull,X} from 'lucide-react'
-import {players,me,home,label,nodeName,command,active,enemy,rogue,names,state,respawn,coreOf,type Unit} from './game'
+import {players,me,home,label,nodeName,command,boostLeft,active,enemy,rogue,names,state,respawn,coreOf,type Unit} from './game'
 
 export function DeathNotice({refresh}:{refresh:()=>void}){
  const wait=Math.max(0,me.revive-state.tick)
@@ -48,6 +48,7 @@ export function Inspector({unit,select,refresh}:{unit:Unit,select:(unit?:Unit)=>
   {enemy(unit)&&<button className="action" disabled={!me.hp} onClick={()=>attack(unit)}><Crosshair/>Атаковать {isCore?'сервер':'ноду'}</button>}
   {unit===home&&!rogue(me)&&<button className="action" disabled={!me.hp} onClick={()=>attack()}><Shield/>Защищать сервер</button>}
   {isCore?<>{ranking(true)}{ranking(false)}<small>Урон с начала текущей атаки. Нажмите на противника, чтобы выбрать его.</small></>:<>
+   {unit.hp>0&&boostLeft(unit)>0&&<p>Буст ×2 · {boostLeft(unit)} с</p>}
    {unit.hp>0&&!active(unit)&&<p>Под защитой · {unit.hp<100?'Восстановление +1 HP/с':'Нет активной атаки'}</p>}
    <p>Цель · {unit.target?label(unit.target):'Нет'}</p>
    <button className="owner" onClick={()=>select(coreOf.get(unit.team))}><Server/>Сервер · {names[unit.team]}</button>

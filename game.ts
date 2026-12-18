@@ -7,7 +7,7 @@ import iso from 'i18n-iso-countries'
 import ru from 'i18n-iso-countries/langs/ru.json'
 iso.registerLocale(ru)
 type XY=[number,number]
-export type Unit={damage?:number,botDamage?:number,id:number,name?:string,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean,killer?:number,killerTeam?:string,pressure?:number}
+export type Unit={boostReady?:number,damage?:number,botDamage?:number,id:number,name?:string,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean,killer?:number,killerTeam?:string,pressure?:number}
 export const multiplayer=location.hostname!=='barakuda211.github.io' && !new URLSearchParams(location.search).has('demo')
 const topo=atlas as unknown as Topology<{countries:GeometryCollection}>
 const raw=feature(topo,topo.objects.countries).features
@@ -118,6 +118,63 @@ function prune(){
   }
  }while(changed)
 }
+const duration=5,recharge=120
+export const boostWait=(p:Unit)=>Math.max(0,(p.boostReady??0)-state.tick)
+export const boostLeft=(p:Unit)=>Math.max(0,boostWait(p)-recharge)
+export const incomingDamage=(target:Unit)=>players.reduce((sum,p)=>sum+(p.hp&&p.target===target?(target.core?1:5)*(boostLeft(p)?2:1):0),0)
+// Forecast with current attackers, allowing each boost to expire independently.
+export function ticksLeft(target:Unit){
+ const sources=players.filter(p=>p.hp&&p.target===target)
+ if(!sources.length)return Infinity
+ let hp=target.hp
+ for(let tick=1;;tick++){
+  for(const p of sources)hp-=boostLeft(p)>=tick?10:5
+  if(hp<=0)return tick
+ }
+}
+export function boost(){
+ if(!active(me)||boostWait(me))return
+ if(multiplayer)send('boost')
+ else me.boostReady=state.tick+duration+recharge
+}
+
+type Plan={attacker?:Unit,victim?:Unit,reactAt:number,retreat?:boolean}
+const plans=new Map<Unit,Plan>()
+function botTurns(){
+ const victims=new Map(players.filter(active).map(p=>[p,p.target!]))
+ const assigned=new Map<Unit,number>()
+ for(const [a,t] of victims)if(!t.core&&t!==me)assigned.set(a,1)
+ for(const b of bots){
+  if(!b.hp){plans.delete(b);if(b.revive>state.tick)continue;b.hp=100;b.revive=0}
+  const prev=b.target
+  let plan=plans.get(b)
+  if(plan&&!plan.attacker&&state.tick<plan.reactAt)continue
+  let threat:Unit|undefined,priority=-1
+  for(const [a,t] of victims){
+   if(a===b||a.team===b.team||t.team!==b.team||(t!==b&&(assigned.get(a)??0)>=2))continue
+   const rank=Number(!t.core)+2*Number(a===me)+4*Number(t===b)
+   if(!threat||rank>priority||rank===priority&&a.hp<threat.hp){threat=a;priority=rank}
+  }
+  if(threat){
+   const victim=victims.get(threat)!
+   if(victim!==b)assigned.set(threat,(assigned.get(threat)??0)+1)
+   if(plan?.attacker!==threat||plan.victim!==victim){
+    plan={attacker:threat,victim,reactAt:state.tick+1+Math.floor(Math.random()*4),retreat:victim===b&&Math.random()<.5}
+    plans.set(b,plan)
+   }
+   if(state.tick>=plan.reactAt){
+    if(plan.retreat){
+     b.target=undefined
+     plans.set(b,{reactAt:state.tick+5+Math.floor(Math.random()*6)})
+    }else b.target=threat
+   }else if(!prev?.hp&&!rogue(b))b.target=pick(cores.filter(c=>c.hp&&c.team!==b.team))
+  }else{
+   plans.delete(b)
+   if(!prev?.hp||!prev.core||random()<.003||rogue(b))b.target=rogue(b)?undefined:pick(cores.filter(c=>c.hp&&c.team!==b.team))
+  }
+  if(prev!==b.target)b.pressure=0
+ }
+}
 export function stopAttack(){
  if(multiplayer){send('stop');return}
  state.defend=false;me.target=undefined;me.pressure=0
@@ -139,20 +196,7 @@ log('Ваша цель — США','own')
 export function step(){
  state.tick++
  if(state.defend)guard()
- const defenders=new Map<Unit,number>()
- for(const b of bots){
-  if(!b.hp){if(b.revive>state.tick)continue;b.hp=100;b.revive=0}
-  const prev=b.target
-  if(b.id%3===0&&(b.hp<=20||!prev&&b.hp<60))b.target=undefined
-  else{
-   const threat=players.find(a=>a!==b&&active(a)&&a.team!==b.team&&a.target?.team===b.team&&(defenders.get(a)??0)<2)
-   if(threat){
-    b.target=threat
-    defenders.set(threat,(defenders.get(threat)??0)+1)
-   }else if(!prev?.hp||random()<0.003||rogue(b)&&prev.core)b.target=choose(b)
-  }
-  if(prev!==b.target)b.pressure=0
- }
+ botTurns()
  prune()
  const hits=new Map<Unit,Unit[]>()
  for(const b of players){
@@ -166,7 +210,7 @@ export function step(){
   const dmg=t.core?1:5
   let killer=group[0]
   for(const a of group.sort((a,b)=>a.id-b.id)){
-   const hit=Math.min(t.hp,dmg)
+   const hit=Math.min(t.hp,dmg*(boostWait(a)>=recharge?2:1))
    a.pressure=(a.pressure??0)+hit
    a.damage=(a.damage??0)+hit
    const country=coreOf.get(a.team)!
@@ -189,13 +233,14 @@ export function step(){
  }
  if(rogue(me)){state.defend=false;if(me.target?.core)me.target=undefined}
  prune()
+ for(const b of bots)if(active(b)&&!boostWait(b)&&Math.random()<(b.target?.core ? .01 : .2))b.boostReady=state.tick+duration+recharge
  if(state.tick%8===0){
   const b=pick(bots.filter(b=>b.hp&&b.target?.core&&b.target.hp))
   if(b)log(names[b.team]+' → '+names[b.target!.team])
  }
 }
 
-type RemoteUnit={botDamage?:number,id:number,coords?:XY,name?:string,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number,killer?:number,killerTeam?:string,pressure?:number}
+type RemoteUnit={boostReady?:number,botDamage?:number,id:number,coords?:XY,name?:string,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number,killer?:number,killerTeam?:string,pressure?:number}
 export type Score={id:number,team:string,damage:number}
 export let leaders:Score[]=[]
 type Frame={leaders:Score[],tick:number,you?:number,units:RemoteUnit[],removed?:number[]}
@@ -233,7 +278,7 @@ function receive(frame:Frame){
   }
   if(d.coords)unit.pos=project(...d.coords)
   if(unit===me&&network.ready&&unit.team!==d.team&&(!first||unit.name===d.name))log('Новая страна — '+names[d.team],'own')
-  Object.assign(unit,{id:d.id,damage:d.damage??0,botDamage:d.botDamage??0,name:d.name,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0,killer:d.killer,killerTeam:d.killerTeam,pressure:d.pressure??0})
+  Object.assign(unit,{id:d.id,boostReady:d.boostReady??0,damage:d.damage??0,botDamage:d.botDamage??0,name:d.name,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0,killer:d.killer,killerTeam:d.killerTeam,pressure:d.pressure??0})
   if(unit===me){
    home=core
    if(!d.coords)unit.pos=position(d.team,d.id)
