@@ -6,7 +6,8 @@ umask 077
 exec 9>/run/lock/nodewar-deploy.lock
 flock -n 9
 bind=$(docker inspect -f '{{(index (index .HostConfig.PortBindings "8080/tcp") 0).HostIp}}' nodewar)
-[[ -n "$bind" ]]
+port=$(docker inspect -f '{{(index (index .HostConfig.PortBindings "8080/tcp") 0).HostPort}}' nodewar)
+[[ -n "$bind" && "$port" =~ ^[0-9]+$ ]]
 read -r -t 15 sha digest
 [[ $sha =~ ^[0-9a-f]{40}$ && $digest =~ ^[0-9a-f]{64}$ ]]
 work=$(mktemp -d /opt/nodewar/release.XXXXXXXX)
@@ -62,8 +63,8 @@ rollback() {
 docker rename nodewar nodewar-previous
 trap rollback EXIT
 docker stop -t 15 nodewar-previous >/dev/null
-docker run -d --name nodewar --network nodewar-net --env-file /opt/nodewar/game.env --restart unless-stopped "${options[@]}" -p "$bind:80:8080" "$image"
-healthy "$bind:80"
+docker run -d --name nodewar --network nodewar-net --env-file /opt/nodewar/game.env --restart unless-stopped "${options[@]}" -p "$bind:$port:8080" "$image"
+healthy "$bind:$port"
 trap cleanup EXIT
 docker rm nodewar-previous >/dev/null
 echo "Running $sha"

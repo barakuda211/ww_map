@@ -376,3 +376,24 @@ func TestRaidAndFinish(t *testing.T) {
 		t.Fatal("server last hit", p, weak)
 	}
 }
+
+func TestClientInfo(t *testing.T) {
+	r := httptest.NewRequest("GET", "http://game/ws", nil)
+	r.RemoteAddr = "172.18.0.1:1234"
+	r.Header.Set("X-Real-IP", "8.8.8.8")
+	r.Header.Set("X-Forwarded-Proto", "https")
+	for _, peer := range []string{"", "172.18.0.2"} {
+		t.Setenv("TRUSTED_PROXY", peer)
+		if remote, secure := clientInfo(r); remote != r.RemoteAddr || secure {
+			t.Fatal("untrusted proxy")
+		}
+	}
+	t.Setenv("TRUSTED_PROXY", "172.18.0.1")
+	if remote, secure := clientInfo(r); countryFor(remote) != "US" || !secure {
+		t.Fatal("proxy forwarding")
+	}
+	r.Header.Set("X-Real-IP", "2001:4860:4860::8888")
+	if remote, _ := clientInfo(r); remote != "[2001:4860:4860::8888]:0" {
+		t.Fatal("IPv6")
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"sync"
@@ -96,7 +97,22 @@ func sessionKey(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Only the explicitly configured proxy may supply the client IP and TLS status.
+func clientInfo(r *http.Request) (string, bool) {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	proxy, proxyErr := netip.ParseAddr(os.Getenv("TRUSTED_PROXY"))
+	if err != nil || proxyErr != nil || peer.Addr().Unmap() != proxy.Unmap() {
+		return r.RemoteAddr, r.TLS != nil
+	}
+	remote := r.RemoteAddr
+	if ip, err := netip.ParseAddr(r.Header.Get("X-Real-IP")); err == nil && ip.Zone() == "" {
+		remote = netip.AddrPortFrom(ip.Unmap(), 0).String()
+	}
+	return remote, r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
 func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
+	remote, secure := clientInfo(r)
 	cookie, _ := r.Cookie("nodewar_session")
 	var key string
 	if cookie != nil {
@@ -109,7 +125,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 		hash = sessionKey(key)
 	}
 	h.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: "nodewar_session", Value: key, Path: "/ws", MaxAge: int(profileTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
+	http.SetCookie(w, &http.Cookie{Name: "nodewar_session", Value: key, Path: "/ws", MaxAge: int(profileTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: secure})
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -120,7 +136,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	out := make(chan []byte, 8)
 	h.Lock()
-	p := h.game.joinCountry(hash, countryFor(r.RemoteAddr))
+	p := h.game.joinCountry(hash, countryFor(remote))
 	if p == nil || p.sockets >= 8 {
 		h.Unlock()
 		return

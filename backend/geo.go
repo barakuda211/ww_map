@@ -83,7 +83,7 @@ func init() {
 	}
 }
 
-// Production accepts connections directly through Docker. Ignore client-supplied forwarding headers.
+// The caller resolves the trusted proxy, if any, before lookup.
 func countryFor(remote string) string {
 	addr, err := netip.ParseAddrPort(remote)
 	if err != nil {
