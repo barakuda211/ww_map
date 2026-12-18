@@ -79,7 +79,8 @@ export const me:Unit={id:4821,pos:project(65,57),team:'RU',hp:100,max:100,core:f
 export const players=[me,...bots]
 export const coreOf=new Map(cores.map(c=>[c.team,c]))
 export const rogue=(u:Unit)=>!coreOf.get(u.team)?.hp
-export const enemy=(u:Unit)=>!!u.hp&&u!==me&&(rogue(me)?!u.core:u.team!==me.team)
+export const active=(u:Unit)=>!!(u.hp&&u.target?.hp)
+export const enemy=(u:Unit)=>!!u.hp&&(u.core||active(u))&&u!==me&&(rogue(me)?!u.core:u.team!==me.team)
 export const nodeName=(id:number)=>words[id%words.length]+'-'+String(id%10000).padStart(4,'0')
 export const label=(u:Unit)=>u.core?names[u.team]:(u.name??nodeName(u.id))+' · '+names[u.team]
 export const state={tick:0,defend:false,damage:0,kills:0,events:[] as {time:number,msg:string,kind:string}[]}
@@ -91,7 +92,7 @@ function choose(b:Unit){
  if(rogue(b)||random()<.12){
   for(let i=0;i<10;i++){
    const t=pick(players)
-   if(t.hp&&t!==b&&(rogue(b)||t.team!==b.team))return t
+   if(active(t)&&t!==b&&(rogue(b)||t.team!==b.team))return t
   }
   if(rogue(b))return undefined
  }
@@ -100,12 +101,36 @@ function choose(b:Unit){
 for(const b of bots)b.target=choose(b)
 export function attackers(){return bots.filter(b=>b.hp&&(b.target===home||b.target===me))}
 function guard(){me.target=attackers().sort((a,b)=>Number(b.target===me)-Number(a.target===me)||a.hp-b.hp)[0]}
+export const outages:{pos:XY,core:boolean,start:number}[]=[]
+function outage(u:Unit){
+ outages.push({pos:u.pos,core:u.core,start:performance.now()})
+ if(outages.length>128)outages.shift()
+}
+function prune(){
+ let changed
+ do{
+  changed=false
+  for(const p of players){
+   const t=p.target
+   if(t&&(!p.hp||!t.hp||(t.core?rogue(p):!active(t)))){
+    p.target=undefined;p.pressure=0;changed=true
+   }
+  }
+ }while(changed)
+}
+export function stopAttack(){
+ if(multiplayer){send('stop');return}
+ state.defend=false;me.target=undefined;me.pressure=0
+ prune()
+ log('Атака остановлена · Нода защищена','own')
+}
 export function command(t?:Unit){
  if(!me.hp||t&&!enemy(t))return
  if(multiplayer){send(t?'attack':'defend',t?.id);return}
  state.defend=!t
  if(t){if(me.target!==t)me.pressure=0;me.target=t}
  else guard()
+ prune()
  log(t?'Ваша цель — '+label(t):'Включена защита','own')
 }
 for(const b of bots.filter(b=>['US','BR','JP'].includes(b.team)&&b.target!==home).slice(0,2))b.target=home
@@ -113,16 +138,27 @@ log('Сервер России под атакой','hit')
 log('Ваша цель — США','own')
 export function step(){
  state.tick++
- if(state.defend&&(!me.target?.hp||![me,home].includes(me.target.target!)))guard()
+ if(state.defend)guard()
+ const defenders=new Map<Unit,number>()
+ for(const b of bots){
+  if(!b.hp){if(b.revive>state.tick)continue;b.hp=100;b.revive=0}
+  const prev=b.target
+  if(b.id%3===0&&(b.hp<=20||!prev&&b.hp<60))b.target=undefined
+  else{
+   const threat=players.find(a=>a!==b&&active(a)&&a.team!==b.team&&a.target?.team===b.team&&(defenders.get(a)??0)<2)
+   if(threat){
+    b.target=threat
+    defenders.set(threat,(defenders.get(threat)??0)+1)
+   }else if(!prev?.hp||random()<0.003||rogue(b)&&prev.core)b.target=choose(b)
+  }
+  if(prev!==b.target)b.pressure=0
+ }
+ prune()
  const hits=new Map<Unit,Unit[]>()
  for(const b of players){
-  if(!b.hp){
-   if(b!==me&&b.revive<=state.tick){b.hp=100;b.target=choose(b)}
-   continue
-  }
-  if(b!==me&&(!b.target?.hp||random()<0.003||rogue(b)&&b.target.core)){b.target=choose(b);b.pressure=0}
+  if(!b.hp)continue
   const t=b.target
-  if(!t?.hp)continue
+  if(!t?.hp){b.hp=Math.min(b.max,b.hp+1);continue}
   if(!hits.has(t))hits.set(t,[])
   hits.get(t)!.push(b)
  }
@@ -142,6 +178,7 @@ export function step(){
    if(!t.hp)break
   }
   if(t.hp)continue
+  outage(t)
   if(t.core)log(names[t.team]+' — сервер отключён')
   else {
    t.killer=killer.id;t.killerTeam=killer.team
@@ -151,7 +188,7 @@ export function step(){
   }
  }
  if(rogue(me)){state.defend=false;if(me.target?.core)me.target=undefined}
- if(me.target&&!me.target.hp)me.target=undefined
+ prune()
  if(state.tick%8===0){
   const b=pick(bots.filter(b=>b.hp&&b.target?.core&&b.target.hp))
   if(b)log(names[b.team]+' → '+names[b.target!.team])
@@ -188,6 +225,7 @@ function receive(frame:Frame){
    hp:100,max:100,core:false,revive:0
   } as Unit)
   if(!first){
+   if(unit.hp&&!d.hp&&frame.tick>0)outage(unit)
    if(unit.hp&&!d.hp&&unit.core)log(names[d.team]+' — сервер отключён')
    if(unit.hp&&!d.hp&&unit===me)log('Ваша нода уничтожена')
    if(d.target===me.id&&unit.target!==me)log('Вас атакует '+nodeName(d.id))

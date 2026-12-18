@@ -12,13 +12,23 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-func TestCombat(t *testing.T) {
+func quietWorld() *world {
 	w := newWorld()
+	for i := range botTeams {
+		delete(w.Units, 1000+i)
+	}
+	return w
+}
+func TestCombat(t *testing.T) {
+	w := quietWorld()
 	a, b := w.join("a"), w.join("b")
 	a.Online = true
 	b.Online = true
 	if a.Team == b.Team || w.apply(a, command{"attack", a.ID}) || w.apply(a, command{"attack", w.cores[a.Team].ID}) || w.apply(a, command{"attack", 1234567}) {
 		t.Fatal("target validation")
+	}
+	if w.apply(a, command{"attack", b.ID}) || !w.apply(b, command{"attack", w.cores[a.Team].ID}) {
+		t.Fatal("idle protection")
 	}
 	if !w.apply(a, command{"attack", b.ID}) || !w.apply(b, command{"defend", 0}) || b.Target != a.ID {
 		t.Fatal("defender missed incoming attacker")
@@ -36,13 +46,15 @@ func TestCombat(t *testing.T) {
 		t.Fatal("respawn")
 	}
 	w.cores[a.Team].HP = 0
-	if w.apply(a, command{"attack", w.cores[b.Team].ID}) || w.apply(a, command{"defend", 0}) || !w.apply(a, command{"attack", 1001}) {
+	w.apply(b, command{"respawn", 0})
+	w.apply(b, command{"attack", w.cores["DE"].ID})
+	if w.apply(a, command{"attack", w.cores[b.Team].ID}) || w.apply(a, command{"defend", 0}) || !w.apply(a, command{"attack", b.ID}) {
 		t.Fatal("independent rules")
 	}
 }
 
 func TestExpiryAndReset(t *testing.T) {
-	w := newWorld()
+	w := quietWorld()
 	p := w.join("a")
 	p.expires = 2
 	w.apply(p, command{"attack", w.cores["US"].ID})
@@ -66,6 +78,12 @@ func TestExpiryAndReset(t *testing.T) {
 
 func TestWebSocket(t *testing.T) {
 	h := newHub()
+	for i := range botTeams {
+		p := h.game.Units[1000+i]
+		p.HP = 0
+		p.Revive = 500
+		p.Target = 0
+	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Simulate a connection from another country on the return visit.
 		if _, err := r.Cookie("nodewar_session"); err == nil {
@@ -92,7 +110,7 @@ func TestWebSocket(t *testing.T) {
 			t.Fatal("bad welcome", err)
 		}
 		if cookie != "" {
-			if len(f.Leaders) != 1 || f.Leaders[0].ID != f.You || f.Leaders[0].Damage < 5 || f.Leaders[0].Team != "US" {
+			if len(f.Leaders) != 2 || f.Leaders[0].ID != f.You || f.Leaders[0].Damage < 5 || f.Leaders[0].Team != "US" {
 				t.Fatal("missing score after move", f.Leaders)
 			}
 			for _, p := range f.Units {
@@ -107,6 +125,24 @@ func TestWebSocket(t *testing.T) {
 	b, _, opponent := dial("")
 	if id == opponent {
 		t.Fatal("identity collision")
+	}
+	if err := wsjson.Write(ctx, b, command{"attack", h.game.cores["DE"].ID}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		var f frame
+		if err := wsjson.Read(ctx, a, &f); err != nil {
+			t.Fatal(err)
+		}
+		ready := false
+		for _, u := range f.Units {
+			if u.ID == opponent && u.Target != 0 {
+				ready = true
+			}
+		}
+		if ready {
+			break
+		}
 	}
 	if err := wsjson.Write(ctx, a, map[string]any{"action": "attack", "target": opponent, "hp": 999, "damage": 500}); err != nil {
 		t.Fatal(err)
@@ -129,5 +165,55 @@ func TestWebSocket(t *testing.T) {
 	_, _, again := dial(cookie.Name + "=" + cookie.Value)
 	if again != id {
 		t.Fatal("session lost")
+	}
+}
+
+func TestStopAndRegen(t *testing.T) {
+	w := quietWorld()
+	a, b, c := w.join("a"), w.join("b"), w.join("c")
+	a.HP = 98
+	b.HP = 70
+	w.apply(a, command{"attack", w.cores[b.Team].ID})
+	w.apply(b, command{"attack", a.ID})
+	w.apply(c, command{"attack", b.ID})
+	w.step()
+	if a.HP != 93 || b.HP != 65 || c.Damage != 5 {
+		t.Fatal("active")
+	}
+	a.Defend = true
+	if !w.apply(a, command{"stop", 0}) || a.Defend || b.Target != 0 || c.Target != 0 || w.apply(c, command{"attack", a.ID}) {
+		t.Fatal("stop cascade")
+	}
+	w.step()
+	if a.HP != 94 || b.HP != 66 || c.HP != 100 {
+		t.Fatal("repair")
+	}
+	a.HP = 0
+	a.Revive = 100
+	w.step()
+	if a.HP != 0 {
+		t.Fatal("regenerated dead node")
+	}
+}
+func TestBotResponse(t *testing.T) {
+	w := newWorld()
+	bot := w.Units[1000]
+	team := "US"
+	if team == bot.Team {
+		team = "DE"
+	}
+	a := w.joinCountry("attacker", team)
+	friend := w.joinCountry("ally", bot.Team)
+	friend.Target = w.cores[team].ID
+	for _, id := range []int{w.cores[bot.Team].ID, friend.ID} {
+		a.Target = id
+		for i := range botTeams {
+			u := w.Units[1000+i]
+			u.Target = w.cores[team].ID
+		}
+		w.bots()
+		if bot.Target != a.ID {
+			t.Fatal("no retaliation", id)
+		}
 	}
 }

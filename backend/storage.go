@@ -91,6 +91,7 @@ func restore(data []byte) (*world, error) {
 		p.expires = session.Expires
 		w.sessions[key] = p
 	}
+	w.pruneTargets()
 	return w, nil
 }
 func (h *hub) load(db *sql.DB) error {

@@ -101,12 +101,7 @@ func (w *world) joinCountry(key, country string) *unit {
 				p.Team = country
 			}
 			p.Coords = randomPoint(p.Team)
-			for _, u := range w.Units {
-				if (u == p || u.Target == p.ID) && !w.valid(u, w.Units[u.Target]) {
-					u.Target = 0
-					u.Pressure = 0
-				}
-			}
+			w.pruneTargets()
 			if w.cores[p.Team].HP == 0 {
 				p.Defend = false
 			} else if p.Defend {
@@ -154,7 +149,7 @@ func (w *world) balancedCountry() string {
 	return team
 }
 func (w *world) valid(p, t *unit) bool {
-	if p.HP == 0 || t == nil || t.HP == 0 || t == p {
+	if p.HP == 0 || t == nil || t.HP == 0 || t == p || (t.ID > 0 && t.Target == 0) {
 		return false
 	}
 	if w.cores[p.Team].HP == 0 {
@@ -180,6 +175,12 @@ func (w *world) guard(p *unit) {
 func (w *world) apply(p *unit, c command) bool {
 	oldTarget := p.Target
 	switch c.Action {
+	case "stop":
+		if p.HP == 0 {
+			return false
+		}
+		p.Defend = false
+		p.Target = 0
 	case "attack":
 		if !w.valid(p, w.Units[c.Target]) {
 			return false
@@ -206,6 +207,9 @@ func (w *world) apply(p *unit, c command) bool {
 	default:
 		return false
 	}
+	if oldTarget != 0 && p.Target == 0 {
+		w.pruneTargets()
+	}
 	if oldTarget != p.Target {
 		p.Pressure = 0
 	}
@@ -223,34 +227,19 @@ func (w *world) step() {
 			delete(w.sessions, k)
 		}
 	}
-	for _, p := range w.Units {
-		if p.ID < 0 || p.ID >= humanStart {
-			continue
-		}
-		if p.HP == 0 && p.Revive <= w.Tick {
-			p.HP = maxHP
-			p.Revive = 0
-			p.Killer = 0
-			p.KillerTeam = ""
-		}
-		if p.HP == 0 || w.valid(p, w.Units[p.Target]) {
-			continue
-		}
-		for i := range len(teams) {
-			t := w.cores[teams[(p.ID+w.Tick+i)%len(teams)]]
-			if w.valid(p, t) {
-				p.Target = t.ID
-				break
-			}
-		}
-	}
+	w.pruneTargets()
+	w.bots()
 	for _, p := range w.sessions {
 		if p.Defend {
 			w.guard(p)
 		}
 	}
+	w.pruneTargets()
 	hits := map[int][]int{}
 	for _, p := range w.Units {
+		if p.ID > 0 && p.Target == 0 && p.HP > 0 && p.HP < maxHP {
+			p.HP++
+		}
 		if p.Target != p.lastTarget {
 			p.Pressure = 0
 			p.lastTarget = p.Target
@@ -315,8 +304,6 @@ func (w *world) step() {
 		if w.cores[p.Team].HP == 0 {
 			p.Defend = false
 		}
-		if !w.valid(p, w.Units[p.Target]) {
-			p.Target = 0
-		}
 	}
+	w.pruneTargets()
 }

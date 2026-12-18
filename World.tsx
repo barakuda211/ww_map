@@ -3,7 +3,7 @@ import {DeckGL} from '@deck.gl/react'
 import {OrthographicView,type Color} from '@deck.gl/core'
 import {SolidPolygonLayer,PathLayer,ScatterplotLayer} from '@deck.gl/layers'
 import {Focus,Plus,Minus,LocateFixed} from 'lucide-react'
-import {land,players,bots,me,home,cores,coreOf,rogue,label,state,type Unit} from './game'
+import {land,players,bots,me,home,cores,coreOf,rogue,label,state,active,outages,type Unit} from './game'
 const view=new OrthographicView({id:'world'})
 const fit=()=>Math.log2(Math.min(innerWidth/365,(innerHeight-132)/181))
 const initial=()=>({target:[3,-18,0] as [number,number,number],zoom:fit()})
@@ -12,13 +12,14 @@ const tint=(d:Unit)=>rogue(d)?purple:d.team===me.team?green:red
 const main='RU US BR CA MX AU DE ZA EG IN JP CN AR ID TR GB ES NG IR KZ SA KR'.split(' ')
 const outline=land.map(l=>l.polygon.filter(([x])=>Math.abs(x)<180)).filter(p=>p.length>1)
 const borders=new PathLayer({id:'borders',data:outline,getPath:p=>p,getColor:[64,107,143,175],getWidth:1,widthUnits:'pixels'})
-const zones=()=>new SolidPolygonLayer({id:'world-land',data:land,updateTriggers:{getFillColor:me.team},getPolygon:d=>d.polygon,getFillColor:d=>d.code===me.team?[18,68,70]:[21,43,65],pickable:true})
+const zones=()=>new SolidPolygonLayer({id:'world-land',data:land,updateTriggers:{getFillColor:[me.team,...cores.filter(c=>!c.hp).map(c=>c.id)]},getPolygon:d=>d.polygon,getFillColor:d=>coreOf.get(d.code)?.hp===0?[11,22,34]:d.code===me.team?[18,68,70]:[21,43,65],pickable:true})
 function beams(canvas:HTMLCanvasElement,v:ReturnType<typeof initial>,speed:number){
  const ctx=canvas.getContext('2d')!
  let frame=0,prev=performance.now(),time=state.tick
  const w=canvas.clientWidth,h=canvas.clientHeight,k=2**v.zoom,r=Math.min(devicePixelRatio,2)
  canvas.width=w*r;canvas.height=h*r;ctx.scale(r,r)
- const xy=(u:Unit)=>[(u.pos[0]-v.target[0])*k+w/2,(u.pos[1]-v.target[1])*k+h/2]
+ const xy=(u:Pick<Unit,"pos">)=>[(u.pos[0]-v.target[0])*k+w/2,(u.pos[1]-v.target[1])*k+h/2]
+ const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches
  function draw(now:number){
   time+=(now-prev)*speed/1000;prev=now
   ctx.clearRect(0,0,w,h)
@@ -42,9 +43,34 @@ function beams(canvas:HTMLCanvasElement,v:ReturnType<typeof initial>,speed:numbe
    ctx.restore()
   }
   ctx.globalAlpha=1
+  for(let i=outages.length-1;i>=0;i--){
+   const e=outages[i],t=(now-e.start)/(e.core?1550:880)
+   if(t>=1){outages.splice(i,1);continue}
+   if(t<0)continue
+   const [x,y]=xy(e),size=e.core?48:20
+   ctx.save();ctx.translate(x,y)
+   ctx.strokeStyle=ctx.fillStyle=e.core?'#ffc763':'#ff657e'
+   ctx.globalAlpha=1-t
+   ctx.lineWidth=e.core?3:1.6
+   if(motion){
+    const radius=5+size*(1-(1-t)**3)
+    ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);ctx.stroke()
+    for(let n=0;n<(e.core?16:8);n++){
+     ctx.rotate(Math.PI/(e.core?8:4))
+     ctx.fillRect(radius*(.6+n%3*.22),-1,(1-t)*(e.core?9:5),2)
+    }
+   }
+   ctx.beginPath();ctx.moveTo(-5,-5);ctx.lineTo(5,5);ctx.moveTo(-5,5);ctx.lineTo(5,-5);ctx.stroke()
+   if(e.core){ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillText('СЕРВЕР ОТКЛЮЧЁН',0,-16)}
+   ctx.restore()
+  }
   if(me.hp){
    const [x,y]=xy(me)
-   ctx.strokeStyle='#66f2ff';ctx.lineWidth=1.5
+   const hit=bots.some(b=>b.hp&&b.target===me)
+   const color=hit?'#ff536b':me.hp<=30?'#ffbf57':'#50efb4'
+   ctx.fillStyle='#061320';ctx.fillRect(x-25,y+18,50,7)
+   ctx.fillStyle=color;ctx.fillRect(x-24,y+19,48*me.hp/100,5)
+   ctx.strokeStyle=hit?color:'#66f2ff';ctx.lineWidth=hit?2.5:1.5
    ctx.beginPath();ctx.arc(x,y,11+time%1*4,0,7);ctx.stroke()
    ctx.fillStyle='#73f4ff';ctx.fillRect(x-19,y-40,38,19)
    ctx.fillStyle='#061320';ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillText('ВЫ',x,y-26)
@@ -60,11 +86,12 @@ export default function World({speed,select,selected}:{speed:number,select:(u?:U
  useEffect(()=>beams(canvas.current!,v,speed),[v,speed])
  const zoom=(n:number)=>set({...v,zoom:Math.min(fit()+6,Math.max(fit()-.5,v.zoom+n))})
  const live=players.filter(p=>p.hp)
+ const fighting=live.filter(active),safe=live.filter(p=>!active(p))
  const servers=cores.filter(c=>c.hp&&(main.includes(c.team)||v.zoom>fit()+1.5||c===home||c===me.target||c===selected))
  const dots=(id:string,data:Unit[],radius:number,opacity:number,stroke=false)=>new ScatterplotLayer<Unit>({
   id,data,getPosition:d=>d.pos,getRadius:d=>d===me?radius*1.6:radius,radiusUnits:'pixels',
   getFillColor:d=>stroke?[5,17,31]:d===me?[255,255,255]:tint(d),
-  stroked:stroke,getLineColor:d=>d===me.target?[115,241,255]:[255,208,110],getLineWidth:1.7,lineWidthUnits:'pixels',opacity,pickable:opacity===1
+  stroked:stroke,getLineColor:d=>!d.core?(d===me?[119,235,255]:tint(d)):d===me.target?[115,241,255]:[255,208,110],getLineWidth:1.7,lineWidthUnits:'pixels',opacity,pickable:opacity===1
  })
  function resolve(x:number,y:number,object?:Unit|{code:string}){
   const k=2**v.zoom,canvasEl=canvas.current!
@@ -79,10 +106,10 @@ export default function World({speed,select,selected}:{speed:number,select:(u?:U
  return <>
  <DeckGL views={view} viewState={{...v,minZoom:fit()-.5,maxZoom:fit()+6}} controller={{doubleClickZoom:false}}
  onViewStateChange={({viewState:s})=>set({zoom:s.zoom as number,target:s.target as [number,number,number]})}
- layers={[zones(),borders,dots('halo',live,9,.09),dots('nodes',live,4,1),dots('rings',servers,8,1,true),dots('centers',servers,3,1),dots('humans',live.filter(u=>u.human&&u!==me),6,1),dots('me',me.hp?[me]:[],3,1),
+ layers={[zones(),borders,dots('halo',fighting,9,.12),dots('nodes',fighting,4.5,1),dots('protected',safe,5,1,true),dots('rings',servers,8,1,true),dots('centers',servers,3,1),dots('humans',fighting.filter(u=>u.human&&u!==me),6,1),dots('me',me.hp?[me]:[],3,1,!active(me)),
  new ScatterplotLayer<Unit>({id:'selected',data:selected?.hp?[selected]:[],getPosition:d=>d.pos,getRadius:15,radiusUnits:'pixels',stroked:true,filled:false,getLineColor:selected?.core?[255,206,95]:[120,229,255],getLineWidth:2,lineWidthUnits:'pixels'})]}
  pickingRadius={6} getCursor={({isHovering,isDragging})=>isDragging?'grabbing':isHovering?'pointer':'grab'}
- getTooltip={({x,y,object})=>{const u=resolve(x,y,object);return u?{text:(u.core?'Сервер · ':u.human?'Игрок ':'Бот ')+label(u)+'  ·  '+u.hp+' HP',style:{backgroundColor:'#091824',color:'#e4faff',fontSize:'13px',border:'1px solid #33516b',borderRadius:'6px'}}:null}}
+ getTooltip={({x,y,object})=>{const u=resolve(x,y,object);return u?{text:(u.core?'Сервер · ':u.human?'Игрок ':'Бот ')+label(u)+'  ·  '+u.hp+' HP'+(!u.core&&u.hp?(active(u)?' · Атакует':' · Под защитой'):''),style:{backgroundColor:'#091824',color:'#e4faff',fontSize:'13px',border:'1px solid #33516b',borderRadius:'6px'}}:null}}
  onClick={({x,y,object})=>select(resolve(x,y,object))}/>
  <canvas className="beams" ref={canvas}/>
  <div className="tools">

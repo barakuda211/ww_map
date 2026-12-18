@@ -7,10 +7,11 @@ import (
 )
 
 func TestSnapshot(t *testing.T) {
-	w := newWorld()
+	w := quietWorld()
 	a, b := w.join("A"), w.join("B")
 	a.Online = true
 	b.Online = true
+	w.apply(b, command{"attack", w.cores["DE"].ID})
 	w.apply(a, command{"attack", b.ID})
 	for range 20 {
 		w.step()
@@ -73,7 +74,7 @@ func TestPostgres(t *testing.T) {
 	if err = other.load(db); err != nil {
 		t.Fatal(err)
 	}
-	if other.game.Tick != 1 || other.game.join("test").HP != 65 {
+	if other.game.Tick != 1 || other.game.join("test").HP != 66 {
 		t.Fatal("lost world")
 	}
 }

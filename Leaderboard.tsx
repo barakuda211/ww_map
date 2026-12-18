@@ -5,16 +5,36 @@ import {bots,cores,home,leaders,me,multiplayer,names,nodeName,type Score,type Un
 const points=(n:number)=>n.toLocaleString('ru')
 const score=(p:Unit):Score=>({id:p.id,team:p.team,damage:p.damage??0})
 
+const countryScore=(c:Unit,includeBots:boolean)=>({...score(c),damage:(c.damage??0)-(includeBots?0:c.botDamage??0)})
+function ranking(countries:boolean,includeBots:boolean){
+ const rows=countries?cores.map(c=>countryScore(c,includeBots)):multiplayer?[...leaders]:[score(me)]
+ if(!countries&&includeBots)rows.push(...bots.filter(p=>!p.human).map(score))
+ return rows.filter(p=>p.damage>0).sort((a,b)=>b.damage-a.damage||a.id-b.id).slice(0,10)
+}
+
+export function MiniBoard({open}:{open:()=>void}){
+ return <button className="mini-board" onClick={open} aria-label="Открыть полный рейтинг урона">
+  <b><Trophy/>Лидеры по урону <span>›</span></b>
+  {[false,true].map(countries=>{
+   const top=ranking(countries,true).slice(0,3)
+   return <span className="mini-group" key={Number(countries)}>
+    <small>{countries?'Страны':'Ноды'}</small>
+    {!top.length&&<span>Пока нет урона</span>}
+    {top.map((p,i)=><span className={p.id===(countries?home.id:me.id)?'own':''} key={p.id}>
+     <span>{i+1}</span><span>{countries?names[p.team]:nodeName(p.id)}</span><strong>{points(p.damage)}</strong>
+    </span>)}
+   </span>
+  })}
+ </button>
+}
+
 export default function Leaderboard({close}:{close:()=>void}){
  const ref=useRef<HTMLDialogElement>(null)
  const [countries,tab]=useState(false)
  const [includeBots,toggle]=useState(true)
  useEffect(()=>{const dialog=ref.current!;dialog.showModal();return()=>dialog.close()},[])
- const countryScore=(c:Unit)=>({...score(c),damage:(c.damage??0)-(includeBots?0:c.botDamage??0)})
- const rows=countries?cores.map(countryScore):multiplayer?[...leaders]:[score(me)]
- if(!countries&&includeBots)rows.push(...bots.filter(p=>!p.human).map(score))
- const top=rows.filter(p=>p.damage>0).sort((a,b)=>b.damage-a.damage||a.id-b.id).slice(0,10)
- const own=countries?countryScore(home):score(me)
+ const top=ranking(countries,includeBots)
+ const own=countries?countryScore(home,includeBots):score(me)
  return <dialog ref={ref} className="board" aria-labelledby="board-title" onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}>
   <section>
    <div className="line"><h2 id="board-title"><Trophy/> Рейтинг урона</h2><button aria-label="Закрыть" onClick={close}><X/></button></div>

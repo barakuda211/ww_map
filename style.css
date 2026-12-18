@@ -23,7 +23,7 @@ aside{top:21px;left:2.2vw;gap:21px;color:#b5c6db;font-size:12px;font-weight:650;
 aside span:before{content:'';margin-right:8px;vertical-align:1px}
 aside span:nth-child(2):before,.hit{background:#ff4f62;box-shadow:0 0 8px #ff4f6277}
 aside span:nth-child(3):before{background:#b275ff;box-shadow:none}
-aside span:last-child:before{background:transparent;border:2px solid #ffd06e;box-shadow:none;vertical-align:0}
+aside span:nth-child(4):before{background:transparent;border:2px solid #ffd06e;box-shadow:none;vertical-align:0}
 .tools{right:2.2vw;top:43%;transform:translateY(-50%);display:grid;gap:6px}
 .tools button{width:40px;height:40px}
 .tools button:last-child{margin-top:5px;color:var(--cyan)}
@@ -31,9 +31,9 @@ aside span:last-child:before{background:transparent;border:2px solid #ffd06e;box
 .panel{left:2.2vw;width:303px}
 .line{justify-content:space-between}
 em{color:var(--green);font:inherit;font-weight:700;font-size:12px}
-.hp{margin:12px 0}
-.hp>div{width:61%;height:6px;background:#1f3641;border-radius:5px}
-.hp>div>div{background:var(--green);height:100%;border-radius:5px;box-shadow:0 0 12px #41edb755}
+
+
+
 .target{padding-top:12px;border-top:1px solid var(--line)}
 .target svg{color:#ff6274}
 .numbers{margin:9px 0 15px;color:#97abc0;font-size:12px}
@@ -124,3 +124,55 @@ button.server{pointer-events:auto;padding:0 12px;top:10px}
 @media(max-width:1100px){.cup span{display:none}.cup{padding:0}}
 @media(max-width:370px){header .stats{display:none}}
 @media(max-width:430px){.brand svg{display:none}.board section{padding:13px}}
+
+aside span:last-child:before{background:transparent;border:1.5px solid #9faec7;box-shadow:none}
+.mini-board{display:grid;position:absolute;z-index:2;top:68px;left:2.2vw;width:198px;height:auto;justify-content:stretch;gap:8px;padding:12px 14px;text-align:left;background:#091724e8;border:1px solid #294054;border-radius:12px;font-size:12px}
+.mini-board b{color:#ffd477;gap:6px}
+.mini-board b span{margin-left:auto;font-size:17px}
+.mini-board b svg{color:inherit}
+.mini-group{display:grid;gap:3px;min-width:0}
+.mini-group small{font-size:10px;font-weight:750;letter-spacing:1px;text-transform:uppercase}
+.mini-group>span{display:flex;align-items:center;gap:7px;min-width:0}
+.mini-group>span>span:first-child{color:#8ca3b9;font-size:11px}
+.mini-group>span>span+span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-group strong{margin-left:auto;color:#b8d5ed;white-space:nowrap}
+.mini-group .own,.mini-group .own strong{color:var(--cyan)}
+.vitals{margin:12px 0;font-size:12px;--health:var(--green)}
+.vitals b{color:var(--health)}
+.vitals [role=meter]{height:10px;margin-top:6px;border-radius:4px;overflow:hidden;background:#274050}
+.vitals [role=meter] div{height:100%;background:var(--health);transition:width .22s}
+.panel.danger{border-color:#ff657e;box-shadow:0 0 25px #ff385237}
+.danger .vitals{--health:#ff657e}
+.panel button.stop{background:#451f2d;border-color:#a54159;color:#ffadba}
+.panel button.stop:hover{background:#722940;color:white}
+@media(max-width:760px),(max-height:740px){
+ .mini-board{width:156px;gap:4px;padding:7px 9px;font-size:11px}
+ .mini-board b{font-size:10px}.mini-group{gap:1px}
+ .mini-group>span{gap:4px}
+ .mini-group>span:nth-child(n+3){display:none}
+ .rivals{max-height:55px}
+}
+@media(max-width:760px){
+ aside{left:3vw;top:9px;gap:7px;font-size:clamp(8px,2.4vw,11px)}
+ aside span:before{margin-right:4px}
+ .mini-board{left:3vw;top:38px;width:40vw;max-width:160px}
+ .mini-board b{display:none}
+ button.server{max-width:53vw;line-height:1.1;font-size:11px;height:auto;min-height:31px;padding:4px 6px}
+ .geo-credit{top:82px}
+ .inspector{max-height:calc(100% - 165px)}
+}
+@media(max-height:560px){
+ .panel{padding:9px 12px;bottom:6px}
+ .panel .numbers,.rivals{display:none}
+ .vitals{margin:5px 0}
+ .target{padding:4px 0}
+ .mini-board b{display:none}
+ .mini-group small{display:none}
+ .mini-board{top:62px}
+}
+@media(max-height:420px){
+ .mini-board{top:38px;left:2vw}
+ .geo-credit{left:185px;right:auto;top:42px}
+ .panel{width:290px}
+ .server{max-width:40vw}
+}

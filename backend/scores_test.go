@@ -7,7 +7,7 @@ import (
 )
 
 func TestMoveAndScores(t *testing.T) {
-	w := newWorld()
+	w := quietWorld()
 	a, b := w.joinCountry("one", "DE"), w.joinCountry("two", "FR")
 	a.Target = b.ID
 	b.Target = a.ID
@@ -57,7 +57,7 @@ func TestMoveAndScores(t *testing.T) {
 	}
 }
 func TestTopTen(t *testing.T) {
-	w := newWorld()
+	w := quietWorld()
 	for i := range 15 {
 		p := w.join(fmt.Sprint(i))
 		p.Damage = i / 2
@@ -68,7 +68,7 @@ func TestTopTen(t *testing.T) {
 	}
 }
 func TestOldScores(t *testing.T) {
-	w := newWorld()
+	w := quietWorld()
 	w.joinCountry("one", "US").Damage = 17
 	data, _ := w.snapshot()
 	var s snapshot
