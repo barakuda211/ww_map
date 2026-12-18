@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -85,6 +90,11 @@ func (h *hub) run(ctx context.Context) {
 	}
 }
 
+func sessionKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
 func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	cookie, _ := r.Cookie("nodewar_session")
 	var key string
@@ -92,7 +102,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 		key = cookie.Value
 	}
 	h.Lock()
-	if h.game.sessions[key] == nil {
+	if h.game.sessions[sessionKey(key)] == nil {
 		key = rand.Text()
 	}
 	h.Unlock()
@@ -107,7 +117,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	out := make(chan []byte, 8)
 	h.Lock()
-	p := h.game.join(key)
+	p := h.game.join(sessionKey(key))
 	if p == nil || p.sockets >= 8 {
 		h.Unlock()
 		return
@@ -194,10 +204,48 @@ func main() {
 	dir := flag.String("static", "dist", "built client directory")
 	flag.Parse()
 	h := newHub()
-	go h.run(context.Background())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var db *sql.DB
+	saved := make(chan struct{})
+	if url := os.Getenv("DATABASE_URL"); url != "" {
+		var err error
+		db, err = sql.Open("pgx", url)
+		if err != nil {
+			log.Fatal("invalid PostgreSQL configuration")
+		}
+		defer db.Close()
+		db.SetMaxOpenConns(2)
+		if err = h.load(db); err != nil {
+			log.Fatal("cannot restore world from PostgreSQL; refusing to overwrite it")
+		}
+		go h.checkpoints(ctx, db, saved)
+	}
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); h.run(ctx) }()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", h.socket)
 	mux.Handle("/", http.FileServer(clientFiles(*dir)))
 	log.Printf("NODEWAR listening on %s", addr)
-	log.Fatal((&http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}).ListenAndServe())
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	go func() {
+		if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
+	}()
+	<-ctx.Done()
+	srv.Close()
+	<-stopped
+	h.Lock()
+	for _, cancel := range h.clients {
+		cancel()
+	}
+	h.Unlock()
+	if db != nil {
+		<-saved
+		if err := h.save(db); err != nil {
+			log.Fatal("final PostgreSQL save failed")
+		}
+		log.Print("final checkpoint saved")
+	}
 }

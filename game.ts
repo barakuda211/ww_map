@@ -1,17 +1,19 @@
 import atlas from 'world-atlas/countries-110m.json'
+import botTeams from './backend/bots.json'
 import {feature} from 'topojson-client'
 import type {Topology,GeometryCollection} from 'topojson-specification'
 import iso from 'i18n-iso-countries'
 import ru from 'i18n-iso-countries/langs/ru.json'
 iso.registerLocale(ru)
 type XY=[number,number]
-export type Unit={id:number,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean}
+export type Unit={id:number,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean,killer?:number,killerTeam?:string,pressure?:number}
 export const multiplayer=location.hostname!=='barakuda211.github.io' && !new URLSearchParams(location.search).has('demo')
 const topo=atlas as unknown as Topology<{countries:GeometryCollection}>
 const raw=feature(topo,topo.objects.countries).features
 export const names:Record<string,string>={US:'США',RU:'Россия',GB:'Британия',CN:'Китай'}
 export const land:{code:string,polygon:XY[]}[]=[]
 export const cores:Unit[]=[], bots:Unit[]=[]
+const positions=new Map<string,XY[]>()
 let seed=716
 const random=()=> (seed=seed*16807%2147483647)/2147483647
 function pick<T>(a:T[]){return a[Math.floor(random()*a.length)]}
@@ -47,7 +49,7 @@ for(const f of raw){
   const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
   return {x,y,w,h,p,area:w*h}
  }).sort((a,b)=>b.area-a.area)
- const {x,y,w,h,p,area}=pieces[0]
+ const {x,y,w,h,p}=pieces[0]
  function point():XY{
   for(let i=0;i<200;i++){
    const a:XY=[x+w*random(),y+h*random()]
@@ -58,9 +60,19 @@ for(const f of raw){
  const pos=fixed[code]?project(...fixed[code]):point()
  const hp=code==='RU'?10000:Math.floor(3500+random()*6500)
  cores.push({id:-cores.length-1,team:code,pos,hp,max:10000,core:true,revive:0})
- for(let i=0;i<Math.min(94,Math.ceil(Math.sqrt(area)*1.12));i++)
-  bots.push({id:1000+bots.length,team:code,pos:point(),hp:100,max:100,core:false,revive:0})
+ const pool:XY[]=[]
+ for(let i=0;i<32;i++){
+  let a=point()
+  for(let n=0;n<12&&[pos,...pool].some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<4);n++)a=point()
+  pool.push(a)
+ }
+ positions.set(code,pool)
 }
+function position(team:string,id:number){
+ const pool=positions.get(team)!
+ return pool[id>=4821?22+id%10:botTeams.slice(0,id-1000).filter(t=>t===team).length%22]
+}
+botTeams.forEach((team,i)=>bots.push({id:1000+i,team,pos:position(team,1000+i),hp:100,max:100,core:false,revive:0}))
 export let home=cores.find(c=>c.team==='RU')!
 export const me:Unit={id:4821,pos:project(65,57),team:'RU',hp:100,max:100,core:false,target:cores.find(c=>c.team==='US'),revive:0}
 export const players=[me,...bots]
@@ -90,7 +102,7 @@ export function command(t?:Unit){
  if(!me.hp||t&&!enemy(t))return
  if(multiplayer){send(t?'attack':'defend',t?.id);return}
  state.defend=!t
- if(t)me.target=t
+ if(t){if(me.target!==t)me.pressure=0;me.target=t}
  else guard()
  log(t?'Ваша цель — '+label(t):'Включена защита','own')
 }
@@ -106,7 +118,7 @@ export function step(){
    if(b!==me&&b.revive<=state.tick){b.hp=100;b.target=choose(b)}
    continue
   }
-  if(b!==me&&(!b.target?.hp||random()<0.003||rogue(b)&&b.target.core))b.target=choose(b)
+  if(b!==me&&(!b.target?.hp||random()<0.003||rogue(b)&&b.target.core)){b.target=choose(b);b.pressure=0}
   const t=b.target
   if(!t?.hp)continue
   if(!hits.has(t))hits.set(t,[])
@@ -114,13 +126,21 @@ export function step(){
  }
  for(const [t,group] of hits){
   const dmg=t.core?1:5
-  if(group.includes(me))state.damage+=Math.min(t.hp,dmg)
-  t.hp=Math.max(0,t.hp-dmg*group.length)
+  let killer=group[0]
+  for(const a of group.sort((a,b)=>a.id-b.id)){
+   const hit=Math.min(t.hp,dmg)
+   a.pressure=(a.pressure??0)+hit
+   if(a===me)state.damage+=hit
+   t.hp-=hit
+   killer=a
+   if(!t.hp)break
+  }
   if(t.hp)continue
   if(t.core)log(names[t.team]+' — сервер отключён')
   else {
+   t.killer=killer.id;t.killerTeam=killer.team
    t.target=undefined;t.revive=state.tick+60
-   if(group.includes(me)){state.kills++;log('Вы уничтожили ноду №'+t.id,'own')}
+   if(killer===me){state.kills++;log('Вы уничтожили ноду №'+t.id,'own')}
    if(t===me)log('Ваша нода уничтожена')
   }
  }
@@ -132,10 +152,9 @@ export function step(){
  }
 }
 
-type RemoteUnit={id:number,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number}
+type RemoteUnit={id:number,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number,killer?:number,killerTeam?:string,pressure?:number}
 type Frame={tick:number,you?:number,units:RemoteUnit[],removed?:number[]}
 export const network={connected:false,ready:false}
-const positions=new Map(cores.map(c=>[c.team,bots.filter(b=>b.team===c.team).map(b=>b.pos)]))
 const byId=new Map<number,Unit>()
 let socket:WebSocket|undefined
 
@@ -155,9 +174,8 @@ function receive(frame:Frame){
  for(const d of frame.units){
   const human=d.id>=4821
   const core=coreOf.get(d.team)!
-  const points=positions.get(d.team)!
   const unit=byId.get(d.id)??(d.id<0?core:d.id===me.id?me:{
-   id:d.id,team:d.team,pos:points[human?(1+d.id%(Math.max(1,points.length-1)))%points.length:0],
+   id:d.id,team:d.team,pos:position(d.team,d.id),
    hp:100,max:100,core:false,revive:0
   } as Unit)
   if(!first){
@@ -166,10 +184,10 @@ function receive(frame:Frame){
    if(d.target===me.id&&unit.target!==me)log('Вас атакует №'+d.id)
    if(human&&unit!==me&&d.online&&!unit.online)log('В сети №'+d.id+' · '+names[d.team],'own')
   }
-  Object.assign(unit,{id:d.id,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0})
+  Object.assign(unit,{id:d.id,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0,killer:d.killer,killerTeam:d.killerTeam,pressure:d.pressure??0})
   if(unit===me){
    home=core
-   unit.pos=points[(1+d.id%Math.max(1,points.length-1))%points.length]
+   unit.pos=position(d.team,d.id)
    if(!first&&(d.kills??0)>state.kills)log('Противник уничтожен','own')
    state.defend=!!d.defend
    state.damage=d.damage??0
@@ -189,9 +207,10 @@ function receive(frame:Frame){
 function send(action:string,target?:number){
  if(socket?.readyState===WebSocket.OPEN&&network.connected)socket.send(JSON.stringify({action,target}))
 }
-export function respawn(){
- if(multiplayer)send('respawn')
- else {me.hp=100;command()}
+export function respawn(revenge?:Unit){
+ if(me.hp||me.revive>state.tick)return
+ if(multiplayer)send('respawn',revenge?.id)
+ else {me.hp=100;me.killer=undefined;me.revive=0;command(revenge)}
 }
 export function connect(refresh:()=>void){
  let closed=false,retry=0,timer=0

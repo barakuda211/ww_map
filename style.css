@@ -64,3 +64,34 @@ article button:first-child{float:right}h2{margin:0}p{color:#bccedf}
 .rivals span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left}
 .connection,article a{color:var(--cyan);font-size:13px}
 @media(max-width:680px){.rivals{max-height:76px}.connection{font-size:11px}}
+
+button.server{pointer-events:auto;padding:0 12px;top:10px}
+.connection{padding:7px 12px;border:1px solid #22544d;border-radius:20px;background:#0d2928;color:var(--green)}
+.connection i{display:block}
+.inspector,.death{position:absolute;z-index:5;max-height:calc(100% - 88px);overflow:auto;border-radius:14px;background:#0b1828f7;box-shadow:0 16px 70px #0009;padding:16px 18px;border:1px solid var(--accent)}
+.inspector{--accent:#77e6ff;right:calc(2.2vw + 52px);top:60px;width:325px}
+.inspector.core{--accent:#fdcd70;background:linear-gradient(140deg,#332b20,#101c2a 40%,#0a1422)}
+.inspector h2{margin:8px 0;font-size:21px}
+.inspector b,.death b{color:var(--accent);font-size:12px;letter-spacing:1.3px}
+.inspector .line>button{height:30px;min-width:30px;border:none;background:transparent}
+.inspector small{font-size:12px;line-height:1.5}
+.meter{height:5px;border-radius:3px;background:#405165;margin:8px 0 16px;overflow:hidden}
+.meter div{height:100%;background:var(--accent)}
+.inspector .action,.owner{width:100%;color:var(--accent);border:1px solid var(--accent)}
+.ranking{margin:15px 0 10px;padding-top:10px;border-top:1px solid #ffffff20}
+.ranking .line{margin-bottom:5px}
+.ranking button{width:100%;justify-content:space-between;font-size:12px;border:none;background:transparent;height:32px;padding:0;color:#ff93a1}
+.ranking button:hover{background:#ffffff10}
+.ranking button strong{color:#fff}
+.inspector~.feed{display:none}
+.death{--accent:#ff8398;left:50%;top:10%;width:min(360px,94vw);transform:translateX(-50%);z-index:6;background:#221722f5}
+.death strong{font-size:20px}
+.death .line{margin-top:14px;gap:8px}
+.death button{flex:1}
+.death button:last-child{color:#ffabb6;border-color:#98566f;background:#452333}
+@media(max-width:760px){
+ .inspector{right:3vw;top:84px;width:min(94vw,330px);max-height:calc(100% - 96px)}
+ button.server{top:33px;left:auto;right:3vw;height:31px}
+ .connection{padding:5px 8px}
+ .death{top:65px}
+}

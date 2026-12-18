@@ -61,8 +61,8 @@ rollback() {
 }
 docker rename nodewar nodewar-previous
 trap rollback EXIT
-docker stop -t 5 nodewar-previous >/dev/null
-docker run -d --name nodewar --restart unless-stopped "${options[@]}" -p "$bind:80:8080" "$image"
+docker stop -t 15 nodewar-previous >/dev/null
+docker run -d --name nodewar --network nodewar-net --env-file /opt/nodewar/game.env --restart unless-stopped "${options[@]}" -p "$bind:80:8080" "$image"
 healthy "$bind:80"
 trap cleanup EXIT
 docker rm nodewar-previous >/dev/null

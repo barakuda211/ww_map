@@ -2,6 +2,7 @@ FROM node:24-alpine AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
+COPY backend/bots.json ./backend/bots.json
 COPY *.tsx *.ts *.css index.html tsconfig.json ./
 RUN npm run build
 

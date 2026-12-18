@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -9,6 +10,16 @@ import (
 //go:embed teams.txt
 var countries string
 var teams = strings.Fields(countries)
+
+//go:embed bots.json
+var botData []byte
+var botTeams []string
+
+func init() {
+	if err := json.Unmarshal(botData, &botTeams); err != nil {
+		panic(err)
+	}
+}
 
 const (
 	maxHP           = 100
@@ -27,7 +38,11 @@ type unit struct {
 	Defend           bool   `json:"defend,omitempty"`
 	Damage           int    `json:"damage,omitempty"`
 	Kills            int    `json:"kills,omitempty"`
-	Online           bool   `json:"online,omitempty"`
+	Killer           int    `json:"killer,omitempty"`
+	KillerTeam       string `json:"killerTeam,omitempty"`
+	Pressure         int    `json:"pressure,omitempty"`
+	lastTarget       int
+	Online           bool `json:"online,omitempty"`
 	sockets, expires int
 }
 type command struct {
@@ -48,8 +63,13 @@ func newWorld() *world {
 		c := &unit{ID: -1 - i, Team: t, HP: coreHP}
 		w.Units[c.ID] = c
 		w.cores[t] = c
-		// One background node per country. Each has a different initial opponent.
-		b := &unit{ID: 1000 + i, Team: t, HP: maxHP, Target: -1 - (i+17)%len(teams)}
+	}
+	for i, t := range botTeams {
+		target := (i * 37) % len(teams)
+		if teams[target] == t {
+			target = (target + 1) % len(teams)
+		}
+		b := &unit{ID: 1000 + i, Team: t, HP: maxHP, Target: -1 - target}
 		w.Units[b.ID] = b
 	}
 	return w
@@ -105,6 +125,7 @@ func (w *world) guard(p *unit) {
 	}
 }
 func (w *world) apply(p *unit, c command) bool {
+	oldTarget := p.Target
 	switch c.Action {
 	case "attack":
 		if !w.valid(p, w.Units[c.Target]) {
@@ -124,8 +145,16 @@ func (w *world) apply(p *unit, c command) bool {
 		}
 		p.HP = maxHP
 		p.Revive = 0
+		if c.Target == p.Killer && w.valid(p, w.Units[c.Target]) {
+			p.Target = c.Target
+		}
+		p.Killer = 0
+		p.KillerTeam = ""
 	default:
 		return false
+	}
+	if oldTarget != p.Target {
+		p.Pressure = 0
 	}
 	return true
 }
@@ -145,6 +174,8 @@ func (w *world) step() {
 		if p.HP == 0 && p.Revive <= w.Tick {
 			p.HP = maxHP
 			p.Revive = 0
+			p.Killer = 0
+			p.KillerTeam = ""
 		}
 		if p.HP == 0 || w.valid(p, w.Units[p.Target]) {
 			continue
@@ -164,6 +195,10 @@ func (w *world) step() {
 	}
 	hits := map[int][]int{}
 	for _, p := range w.Units {
+		if p.Target != p.lastTarget {
+			p.Pressure = 0
+			p.lastTarget = p.Target
+		}
 		if w.valid(p, w.Units[p.Target]) {
 			hits[p.Target] = append(hits[p.Target], p.ID)
 		}
@@ -181,12 +216,15 @@ func (w *world) step() {
 				break
 			}
 			p := w.Units[attacker]
+			p.Pressure += min(dmg, t.HP)
 			p.Damage += min(dmg, t.HP)
 			t.HP = max(0, t.HP-dmg)
 			if t.HP == 0 {
 				if id > 0 {
 					p.Kills++
 					t.Revive = w.Tick + cooldown
+					t.Killer = attacker
+					t.KillerTeam = p.Team
 				}
 				t.Defend = false
 				t.Target = 0

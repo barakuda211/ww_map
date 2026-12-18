@@ -82,7 +82,7 @@ func TestWebSocket(t *testing.T) {
 		}
 		t.Cleanup(func() { c.CloseNow() })
 		var f frame
-		if err := wsjson.Read(ctx, c, &f); err != nil || len(f.Units) < 2*len(teams) || f.You < humanStart {
+		if err := wsjson.Read(ctx, c, &f); err != nil || len(f.Units) < len(teams)+len(botTeams)+1 || f.You < humanStart {
 			t.Fatal("bad welcome", err)
 		}
 		return c, res.Cookies()[0], f.You

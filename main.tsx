@@ -4,10 +4,16 @@ import {Activity,CircleHelp,Globe2,Timer,Pause,Play,Shield,Scan,Radio,TowerContr
 import '@fontsource-variable/manrope/index.css'
 import './style.css'
 import World from './World'
+import {DeathNotice,Inspector} from './Inspector'
+import type {Unit} from './game'
 import {state,step,players,me,home,label,attackers,command,cores,rogue,multiplayer,network,connect,respawn,names,enemy} from './game'
 const clock=(s:number)=>new Date(s*1000).toISOString().slice(11,19)
 function App(){
  const [,refresh]=useReducer(x=>x+1,0)
+ const [selectedID,setSelected]=useState<number>()
+ const select=(u?:Unit)=>setSelected(u?.id)
+ const selected=[...cores,...players].find(u=>u.id===selectedID)
+ useEffect(()=>{const esc=(e:KeyboardEvent)=>{if(e.key==='Escape'){setSelected(undefined);show(false)}};window.addEventListener('keydown',esc);return()=>window.removeEventListener('keydown',esc)},[])
  const [speed,rate]=useState(1),[paused,pause]=useState(false),[help,show]=useState(false)
  const alive=cores.filter(c=>c.hp)
  const remaining=multiplayer?1:alive.length>1?86400-state.tick:0
@@ -26,13 +32,15 @@ function App(){
  <div><Globe2/>{cores.filter(x=>x.hp).length} <small>стран</small></div>
  <div><Radio/>{players.filter(x=>x.hp).length.toLocaleString('ru')} <small>нод</small></div>
  <div title="Время матча"><Timer/>{clock(state.tick)}</div></div>
- <nav>{multiplayer?<b className="connection"><i/>{network.connected?humans.length+' в сети':'Переподключение…'}</b>:<><i/> <small>Симуляция</small>
+ <nav>{multiplayer?<b className="connection"><i/>{network.connected?'Онлайн · '+humans.length:'Переподключение…'}</b>:<><i/> <small>Симуляция</small>
  <button title="Скорость симуляции" onClick={()=>rate(speed===1?2:speed===2?5:1)}>{speed}×</button>
  <button title={paused?'Продолжить':'Пауза'} onClick={()=>pause(!paused)}>{paused?<Play/>:<Pause/>}</button></>}
  <button title="Правила" onClick={()=>show(true)}><CircleHelp/></button></nav>
  </header>
  <main>
- <World refresh={refresh} speed={running}/>
+ <World select={select} selected={selected} speed={running}/>
+ {selected&&<Inspector unit={selected} select={select} refresh={refresh}/>}
+ {!me.hp&&<DeathNotice refresh={refresh}/>}
  <aside><span>Свои</span><span>Враги</span><span>Независимые</span><span>Сервер</span></aside>
  <section className="panel">
  {multiplayer&&<div className="rivals">
@@ -47,11 +55,11 @@ function App(){
  !independent?<button onClick={()=>{command();refresh()}}><Shield/>{state.defend?'Защищаю сервер':'Защищать сервер'} · {attackers().length}</button>:<small>Выберите вражескую ноду</small>}
  </section>
  <section className="feed"><b><Activity/> События</b>{state.events.slice(0,3).map((e,i)=><div key={i}><time>{clock(e.time)}</time><i className={e.kind}/>{e.msg}</div>)}</section>
- <div className="server"><TowerControl/>Сервер · {names[me.team]} <strong>{home.hp.toLocaleString('ru')} HP</strong></div>
+ <button className="server" onClick={()=>select(home)}><TowerControl/>Сервер · {names[me.team]} <strong>{home.hp.toLocaleString('ru')} HP</strong></button>
  </main>
  {(help||!remaining)&&<div className="shade" onClick={()=>show(false)}><article onClick={e=>e.stopPropagation()}>
  {remaining>0&&<button onClick={()=>show(false)}><X/></button>}<h2>{remaining?'Как играть':alive.length===1?'Победитель — '+label(alive[0]):'Симуляция завершена'}</h2>
- <p>Вы — белая точка с голубым кольцом. Нажмите на страну или её сервер, чтобы наносить 1 урон в секунду. Атака продолжается автоматически.</p>
+ <p>Вы — белая точка с голубым кольцом. Нажмите на страну или точку и подтвердите атаку в карточке. Сервер теряет 1 HP в секунду. Атака продолжается автоматически.</p>
  <p>Выберите красную точку для атаки на игрока (5 HP/с). Кнопка защиты сама находит нападающих на вас или ваш сервер. Чтобы сменить режим, выберите новую цель.</p>
  <p>После гибели ноды можно вернуться через 60 секунд. Если сервер пал, независимые ноды могут атаковать только игроков.</p>
  {multiplayer?<p>Все участники играют на одной карте. Игроки в сети показаны в списке над вашей нодой. Нажмите на соперника, чтобы атаковать. Остальные точки — боты или отключившиеся игроки. После выхода нода остаётся в мире до 6 часов.</p>:<>
