@@ -182,6 +182,8 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var clientFiles = func(dir string) http.FileSystem { return http.Dir(dir) }
+
 func main() {
 	port := os.Getenv("PORT")
 	addr := "127.0.0.1:8080"
@@ -195,7 +197,7 @@ func main() {
 	go h.run(context.Background())
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", h.socket)
-	mux.Handle("/", http.FileServer(http.Dir(*dir)))
+	mux.Handle("/", http.FileServer(clientFiles(*dir)))
 	log.Printf("NODEWAR listening on %s", addr)
 	log.Fatal((&http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}).ListenAndServe())
 }

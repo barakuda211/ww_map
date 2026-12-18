@@ -1,0 +1,73 @@
+name: Deploy NODEWAR server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodewar-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: npm ci
+      - run: npm run build
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Bundle the client and Linux server
+        run: |
+          cp -r dist backend/dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags bundle -trimpath -ldflags="-s -w" -o nodewar ./backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nodewar
+          path: nodewar
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: nodewar-production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nodewar
+      - name: Send release to the restricted deployment command
+        env:
+          HOST: ${{ secrets.NODEWAR_HOST }}
+          KEY: ${{ secrets.NODEWAR_KEY }}
+          HOST_KEYS: ${{ secrets.NODEWAR_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/known_hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$HOST_KEYS" > "$dir/known_hosts"
+          unset KEY HOST_KEYS
+          digest=$(sha256sum nodewar | cut -d' ' -f1)
+          { printf '%s %s\n' "$GITHUB_SHA" "$digest"; cat nodewar; } |
+            ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
+              -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$dir/known_hosts" \
+              "nodewar-deploy@$HOST"
