@@ -79,6 +79,22 @@ Nginx принимает HTTP на 80 и HTTPS на 8443. Порт 443 оста�
 
 Таймер nodewar-cert.timer каждые шесть часов запускает nodewar-cert.service и [скрипт продления](../deploy/renew.sh). После обновления сертификата скрипт проверяет конфигурацию и перезагружает Nginx. Для проверки используйте `systemctl list-timers nodewar-cert.timer` и `journalctl -u nodewar-cert.service`.
 
+### Дополнительный адрес для игры
+
+Чтобы подключить доменное имя без отключения IP, направьте DNS на тот же VPS. HTTP-обработчик на порту 80 должен отдавать проверочные файлы Certbot из каталога acme. Запустите команды из /opt/nodewar/https, предварительно скопировав туда nginx-domain.sh и nginx.conf.template. Задайте переменные PUBLIC_IP и GAME_DOMAIN.
+
+```sh
+docker run --rm -v "$PWD/letsencrypt:/etc/letsencrypt" -v "$PWD/acme:/var/www/acme" \
+  certbot/certbot:latest certonly --webroot -w /var/www/acme --cert-name nodewar-domain -d "$GAME_DOMAIN"
+bash nginx-domain.sh "$PUBLIC_IP" "$GAME_DOMAIN" > domain.rendered &&
+  install -m 644 domain.rendered conf.d/zz-domain.conf &&
+  docker exec nodewar-nginx nginx -t &&
+  docker exec nodewar-nginx nginx -s reload
+./renew.sh --dry-run --no-random-sleep-on-renew
+```
+
+Первым загружается nodewar.conf для IP. Второй виртуальный хост использует отдельный сертификат и перенаправляет HTTP на HTTPS с сохранением домена. Оба адреса ведут в одну партию. Браузер хранит сессии по IP и домену отдельно. Для адресов [nip.io](https://nip.io/) имя зависит от публичного IP сервера.
+
 ### Самостоятельный запуск
 
 ```sh
