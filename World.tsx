@@ -66,25 +66,16 @@ function beams(canvas:HTMLCanvasElement,v:ReturnType<typeof initial>,speed:numbe
    if(e.core){ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillText('СЕРВЕР ОТКЛЮЧЁН',0,-16)}
    ctx.restore()
   }
-  // Draw each target once. The player's target sits above nearby health bars.
-  const targets=new Set<Unit>()
-  for(const p of players)if(p.target&&p.hp&&p.target.hp&&p.target!==me&&p.target!==focus)targets.add(p.target)
-  if(focus?.hp)targets.add(focus)
-  for(const t of targets){
-   const [x,y]=xy(t)
-   const primary=t===focus,large=primary||t===home||k>10
-   const width=primary?48:large?32:t.core?23:16,height=large?5:3
-   const left=Math.round(x-width/2),top=Math.round(y-(t.core?16:12)-height)
-   ctx.fillStyle=primary?'#87efff':'#06121e'
-   ctx.fillRect(left-1,top-1,width+2,height+2)
-   ctx.fillStyle='#28313f';ctx.fillRect(left,top,width,height)
-   ctx.fillStyle=t.hp/t.max<=.25?'#ff536b':t.core?'#ffcb65':t.team===me.team?'#41edb7':'#ff8294'
-   ctx.fillRect(left,top,Math.max(1,Math.round(width*t.hp/t.max)),height)
-   if(primary){
-    ctx.fillStyle='#061320';ctx.fillRect(left-6,top-15,width+12,14)
-    ctx.fillStyle='#effaff';ctx.font='bold 10px Arial';ctx.textAlign='center'
-    ctx.fillText(t.hp.toLocaleString('ru')+' HP',x,top-4)
-   }
+  if(me.hp&&focus?.hp){
+   const [x,y]=xy(focus)
+   const left=Math.round(x-24),top=Math.round(y-(focus.core?21:17))
+   ctx.fillStyle='#87efff';ctx.fillRect(left-1,top-1,50,7)
+   ctx.fillStyle='#28313f';ctx.fillRect(left,top,48,5)
+   ctx.fillStyle=focus.hp/focus.max<=.25?'#ff536b':focus.core?'#ffcb65':'#ff8294'
+   ctx.fillRect(left,top,Math.max(1,Math.round(48*focus.hp/focus.max)),5)
+   ctx.fillStyle='#061320';ctx.fillRect(left-6,top-15,60,14)
+   ctx.fillStyle='#effaff';ctx.font='bold 10px Arial';ctx.textAlign='center'
+   ctx.fillText(focus.hp.toLocaleString('ru')+' HP',x,top-4)
   }
   if(me.hp){
    const [x,y]=xy(me)

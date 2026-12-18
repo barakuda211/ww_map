@@ -24,7 +24,7 @@ func init() {
 
 const (
 	boostDuration   = 5
-	boostCooldown   = 120
+	boostCooldown   = 30
 	maxHP           = 100
 	coreHP          = 10000
 	cooldown        = 60
@@ -281,11 +281,10 @@ func (w *world) step() {
 			w.credit(p, hit)
 			t.HP -= hit
 			if t.HP == 0 {
+				p.Kills++
+				t.Killer, t.KillerTeam = attacker, p.Team
 				if id > 0 {
-					p.Kills++
 					t.Revive = w.Tick + cooldown
-					t.Killer = attacker
-					t.KillerTeam = p.Team
 				}
 				t.Defend = false
 				t.Target = 0

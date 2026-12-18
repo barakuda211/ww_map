@@ -18,17 +18,18 @@ type sessionState struct {
 	Expires int
 }
 type snapshot struct {
-	Plans    map[int]botPlan
-	Version  int
-	Tick     int
-	Next     int
-	Units    map[int]*unit
-	Sessions map[string]sessionState
-	Dormant  map[string]profile
+	BoostCooldown int
+	Plans         map[int]botPlan
+	Version       int
+	Tick          int
+	Next          int
+	Units         map[int]*unit
+	Sessions      map[string]sessionState
+	Dormant       map[string]profile
 }
 
 func (w *world) snapshot() ([]byte, error) {
-	s := snapshot{Plans: w.plans, Version: 2, Tick: w.Tick, Next: w.next, Units: w.Units, Sessions: make(map[string]sessionState, len(w.sessions)), Dormant: w.dormant}
+	s := snapshot{BoostCooldown: boostCooldown, Plans: w.plans, Version: 2, Tick: w.Tick, Next: w.next, Units: w.Units, Sessions: make(map[string]sessionState, len(w.sessions)), Dormant: w.dormant}
 	for key, u := range w.sessions {
 		expires := u.expires
 		if u.Online {
@@ -47,11 +48,17 @@ func restore(data []byte) (*world, error) {
 		return nil, errors.New("unsupported or invalid snapshot")
 	}
 	w := newWorld()
+	if s.BoostCooldown == 0 {
+		s.BoostCooldown = 120
+	} // snapshots before the cooldown change
 	for id, u := range s.Units {
 		if u == nil || id != u.ID || w.cores[u.Team] == nil || u.HP < 0 || u.HP > coreHP {
 			return nil, fmt.Errorf("invalid unit %d", id)
 		}
 		u.Online = false
+		if u.BoostReady > s.Tick {
+			u.BoostReady = max(s.Tick, u.BoostReady-s.BoostCooldown+boostCooldown)
+		}
 		if id > 0 {
 			u.Name = nodeName(id)
 		}

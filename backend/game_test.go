@@ -263,7 +263,7 @@ func TestBoostWindow(t *testing.T) {
 	}
 	w.apply(a, command{Action: "stop"})
 	a.Target = w.cores[b.Team].ID
-	for w.Tick < 125 {
+	for w.Tick < 35 {
 		if w.apply(a, boost) {
 			t.Fatal("early reuse", w.Tick)
 		}
@@ -348,5 +348,31 @@ func TestBotCancelsPendingResponse(t *testing.T) {
 	w.bots()
 	if w.plans[bot.ID].Attacker == a.ID || w.plans[bot.ID].RestUntil > w.Tick || bot.Target == a.ID {
 		t.Fatal("stale response")
+	}
+}
+
+func TestRaidAndFinish(t *testing.T) {
+	w := quietWorld()
+	p := &unit{ID: 1000, Team: "RU", HP: 100}
+	q := &unit{ID: 1001, Team: "DE", HP: 100, Target: w.cores["BR"].ID}
+	w.Units[p.ID] = p
+	w.Units[q.ID] = q
+	weak := w.cores["JP"]
+	weak.HP = 1
+	load := map[int]int{}
+	if w.raid(p, load, 50) != q.ID {
+		t.Fatal("bot duel")
+	}
+	q.Target = 0
+	if w.raid(p, load, 50) == q.ID {
+		t.Fatal("protected bot")
+	}
+	p.Target = w.raid(p, load, 29)
+	if p.Target != weak.ID {
+		t.Fatal("did not target weak server")
+	}
+	w.step()
+	if weak.HP != 0 || p.Kills != 1 || weak.Killer != p.ID || p.Damage != 1 {
+		t.Fatal("server last hit", p, weak)
 	}
 }

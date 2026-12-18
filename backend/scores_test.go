@@ -82,3 +82,31 @@ func TestOldScores(t *testing.T) {
 		t.Fatal("migration", err)
 	}
 }
+
+func TestLegacyBoostMigration(t *testing.T) {
+	w := quietWorld()
+	w.Tick = 200
+	a, b := w.join("a"), w.join("b")
+	a.BoostReady = 323 // three active seconds and 120 seconds of cooldown
+	b.BoostReady = 290 // 30 seconds of cooldown already elapsed
+	data, err := w.snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s snapshot
+	if err = json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	s.BoostCooldown = 0
+	data, err = json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := restore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.join("a").BoostReady != 233 || r.join("b").BoostReady != 200 {
+		t.Fatal("wrong legacy boost conversion")
+	}
+}

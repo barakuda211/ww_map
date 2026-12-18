@@ -53,8 +53,10 @@ func (w *world) pruneTargets() {
 func (w *world) bots() {
 	threats := map[string][]*unit{}
 	victims := map[int]int{}
+	load := map[int]int{}
 	for _, a := range w.Units {
 		if t := w.Units[a.Target]; w.valid(a, t) {
+			load[t.ID]++
 			threats[t.Team] = append(threats[t.Team], a)
 			victims[a.ID] = t.ID
 		}
@@ -131,18 +133,51 @@ func (w *world) bots() {
 		} else {
 			delete(w.plans, p.ID)
 		}
-		if p.Target < 0 && w.valid(p, w.Units[p.Target]) {
+		// Stagger decisions so an uneventful siege doesn't last the whole round.
+		if w.valid(p, w.Units[p.Target]) && (p.Target > 0 || (w.Tick+p.ID)%12 != 0) {
 			continue
 		}
-		p.Target = 0
-		if w.cores[p.Team].HP > 0 {
-			for i := range len(teams) {
-				t := w.cores[teams[(p.ID+w.Tick+i)%len(teams)]]
-				if w.valid(p, t) {
-					p.Target = t.ID
-					break
-				}
+		load[p.Target]--
+		p.Target = w.raid(p, load, rand.IntN(100))
+		load[p.Target]++
+	}
+}
+
+// Local defense takes priority. Otherwise look for a finish, a duel, or a siege.
+func (w *world) raid(p *unit, load map[int]int, roll int) int {
+	var weak *unit
+	var servers []int
+	if w.cores[p.Team].HP > 0 {
+		for _, c := range w.cores {
+			if !w.valid(p, c) {
+				continue
+			}
+			servers = append(servers, c.ID)
+			if load[c.ID] < 4 && c.HP <= coreHP/10 && (weak == nil || c.HP < weak.HP) {
+				weak = c
 			}
 		}
 	}
+	if weak != nil && roll < 30 {
+		return weak.ID
+	}
+	if roll >= 50 || len(servers) == 0 {
+		var prey []int
+		for i := range botTeams {
+			b := w.Units[1000+i]
+			if b != nil && b.Team != p.Team && load[b.ID] < 2 && w.valid(p, b) {
+				prey = append(prey, b.ID)
+			}
+		}
+		if len(prey) > 0 {
+			return prey[rand.IntN(len(prey))]
+		}
+	}
+	if current := w.Units[p.Target]; p.Target < 0 && w.valid(p, current) {
+		return p.Target
+	}
+	if len(servers) > 0 {
+		return servers[rand.IntN(len(servers))]
+	}
+	return 0
 }

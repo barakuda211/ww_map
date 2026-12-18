@@ -118,7 +118,7 @@ function prune(){
   }
  }while(changed)
 }
-const duration=5,recharge=120
+const duration=5,recharge=30
 export const boostWait=(p:Unit)=>Math.max(0,(p.boostReady??0)-state.tick)
 export const boostLeft=(p:Unit)=>Math.max(0,boostWait(p)-recharge)
 export const incomingDamage=(target:Unit)=>players.reduce((sum,p)=>sum+(p.hp&&p.target===target?(target.core?1:5)*(boostLeft(p)?2:1):0),0)
@@ -140,8 +140,22 @@ export function boost(){
 
 type Plan={attacker?:Unit,victim?:Unit,reactAt:number,retreat?:boolean}
 const plans=new Map<Unit,Plan>()
+function raid(b:Unit,load:Map<Unit,number>){
+ const roll=Math.random()
+ const servers=rogue(b)?[]:cores.filter(c=>c.hp&&c.team!==b.team)
+ const weak=servers.filter(c=>c.hp<=c.max/10&&(load.get(c)??0)<4).sort((a,c)=>a.hp-c.hp)
+ if(roll<.3&&weak.length)return weak[0]
+ if(roll>=.5||!servers.length){
+  const prey=bots.filter(p=>p.team!==b.team&&active(p)&&(load.get(p)??0)<2)
+  if(prey.length)return pick(prey)
+ }
+ if(b.target?.core&&b.target.hp&&!rogue(b))return b.target
+ return servers.length?pick(servers):undefined
+}
 function botTurns(){
  const victims=new Map(players.filter(active).map(p=>[p,p.target!]))
+ const load=new Map<Unit,number>()
+ for(const t of victims.values())load.set(t,(load.get(t)??0)+1)
  const assigned=new Map<Unit,number>()
  for(const [a,t] of victims)if(!t.core&&t!==me)assigned.set(a,1)
  for(const b of bots){
@@ -170,7 +184,11 @@ function botTurns(){
    }else if(!prev?.hp&&!rogue(b))b.target=pick(cores.filter(c=>c.hp&&c.team!==b.team))
   }else{
    plans.delete(b)
-   if(!prev?.hp||!prev.core||random()<.003||rogue(b))b.target=rogue(b)?undefined:pick(cores.filter(c=>c.hp&&c.team!==b.team))
+   if(!prev?.hp||prev.core&&(rogue(b)||(state.tick+b.id)%12===0)||!prev.core&&!active(prev)){
+    if(prev)load.set(prev,(load.get(prev)??0)-1)
+    b.target=raid(b,load)
+    if(b.target)load.set(b.target,(load.get(b.target)??0)+1)
+   }
   }
   if(prev!==b.target)b.pressure=0
  }
@@ -223,11 +241,12 @@ export function step(){
   }
   if(t.hp)continue
   outage(t)
-  if(t.core)log(names[t.team]+' — сервер отключён')
+  t.killer=killer.id;t.killerTeam=killer.team
+  if(killer===me)state.kills++
+  if(t.core)log(names[t.team]+' — сервер отключён',killer===me?'own':'hit')
   else {
-   t.killer=killer.id;t.killerTeam=killer.team
    t.target=undefined;t.revive=state.tick+60
-   if(killer===me){state.kills++;log('Вы уничтожили ноду '+nodeName(t.id),'own')}
+   if(killer===me){log('Вы уничтожили ноду '+nodeName(t.id),'own')}
    if(t===me)log('Ваша нода уничтожена')
   }
  }
