@@ -1,0 +1,201 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+type hub struct {
+	sync.Mutex
+	game     *world
+	clients  map[chan []byte]context.CancelFunc
+	previous map[int]unit
+	dirty    bool
+}
+
+func newHub() *hub {
+	return &hub{game: newWorld(), clients: make(map[chan []byte]context.CancelFunc), previous: map[int]unit{}}
+}
+
+type frame struct {
+	Tick    int    `json:"tick"`
+	You     int    `json:"you,omitempty"`
+	Units   []unit `json:"units"`
+	Removed []int  `json:"removed,omitempty"`
+}
+
+func encode(f frame) []byte { b, _ := json.Marshal(f); return b }
+
+func (h *hub) publish() {
+	f := frame{Tick: h.game.Tick, Units: []unit{}}
+	for id, p := range h.game.Units {
+		if h.previous[id] != *p {
+			f.Units = append(f.Units, *p)
+			h.previous[id] = *p
+		}
+	}
+	for id := range h.previous {
+		if h.game.Units[id] == nil {
+			f.Removed = append(f.Removed, id)
+			delete(h.previous, id)
+		}
+	}
+	data := encode(f)
+	for out, cancel := range h.clients {
+		select {
+		case out <- data:
+		default:
+			cancel()
+		}
+	}
+	h.dirty = false
+}
+func (h *hub) run(ctx context.Context) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	flush := time.NewTicker(100 * time.Millisecond)
+	defer flush.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			h.Lock()
+			if len(h.game.sessions) > 0 {
+				h.game.step()
+				h.publish()
+			}
+			h.Unlock()
+		case <-flush.C:
+			h.Lock()
+			if h.dirty {
+				h.publish()
+			}
+			h.Unlock()
+		}
+	}
+}
+
+func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
+	cookie, _ := r.Cookie("nodewar_session")
+	var key string
+	if cookie != nil {
+		key = cookie.Value
+	}
+	h.Lock()
+	if h.game.sessions[key] == nil {
+		key = rand.Text()
+	}
+	h.Unlock()
+	http.SetCookie(w, &http.Cookie{Name: "nodewar_session", Value: key, Path: "/ws", MaxAge: 86400, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(512)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	out := make(chan []byte, 8)
+	h.Lock()
+	p := h.game.join(key)
+	if p == nil || p.sockets >= 8 {
+		h.Unlock()
+		return
+	}
+	p.sockets++
+	p.Online = true
+	h.publish()
+	f := frame{You: p.ID, Tick: h.game.Tick}
+	for _, u := range h.game.Units {
+		f.Units = append(f.Units, *u)
+	}
+	out <- encode(f)
+	h.clients[out] = cancel
+	h.Unlock()
+	defer func() {
+		h.Lock()
+		defer h.Unlock()
+		delete(h.clients, out)
+		p.sockets--
+		if p.sockets == 0 {
+			p.Online = false
+			p.expires = h.game.Tick + offlineLifetime
+		}
+		h.dirty = true
+	}()
+	go func() {
+		defer cancel()
+		ping := time.NewTicker(20 * time.Second)
+		defer ping.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case data := <-out:
+				timeout, stop := context.WithTimeout(ctx, 5*time.Second)
+				err := c.Write(timeout, websocket.MessageText, data)
+				stop()
+				if err != nil {
+					return
+				}
+			case <-ping.C:
+				timeout, stop := context.WithTimeout(ctx, 5*time.Second)
+				err := c.Ping(timeout)
+				stop()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+	var start time.Time
+	var count int
+	for {
+		kind, b, err := c.Read(ctx)
+		if err != nil {
+			return
+		}
+		if time.Since(start) >= time.Second {
+			start = time.Now()
+			count = 0
+		}
+		count++
+		var cmd command
+		if count > 12 || kind != websocket.MessageText || json.Unmarshal(b, &cmd) != nil {
+			return
+		}
+		h.Lock()
+		if h.game.apply(p, cmd) {
+			h.dirty = true
+		}
+		h.Unlock()
+	}
+}
+
+func main() {
+	port := os.Getenv("PORT")
+	addr := "127.0.0.1:8080"
+	if port != "" {
+		addr = ":" + port
+	}
+	flag.StringVar(&addr, "addr", addr, "HTTP listen address")
+	dir := flag.String("static", "dist", "built client directory")
+	flag.Parse()
+	h := newHub()
+	go h.run(context.Background())
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws", h.socket)
+	mux.Handle("/", http.FileServer(http.Dir(*dir)))
+	log.Printf("NODEWAR listening on %s", addr)
+	log.Fatal((&http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}).ListenAndServe())
+}

@@ -5,7 +5,8 @@ import iso from 'i18n-iso-countries'
 import ru from 'i18n-iso-countries/langs/ru.json'
 iso.registerLocale(ru)
 type XY=[number,number]
-export type Unit={id:number,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number}
+export type Unit={id:number,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean}
+export const multiplayer=location.hostname!=='barakuda211.github.io' && !new URLSearchParams(location.search).has('demo')
 const topo=atlas as unknown as Topology<{countries:GeometryCollection}>
 const raw=feature(topo,topo.objects.countries).features
 export const names:Record<string,string>={US:'США',RU:'Россия',GB:'Британия',CN:'Китай'}
@@ -60,7 +61,7 @@ for(const f of raw){
  for(let i=0;i<Math.min(94,Math.ceil(Math.sqrt(area)*1.12));i++)
   bots.push({id:1000+bots.length,team:code,pos:point(),hp:100,max:100,core:false,revive:0})
 }
-export const home=cores.find(c=>c.team==='RU')!
+export let home=cores.find(c=>c.team==='RU')!
 export const me:Unit={id:4821,pos:project(65,57),team:'RU',hp:100,max:100,core:false,target:cores.find(c=>c.team==='US'),revive:0}
 export const players=[me,...bots]
 export const coreOf=new Map(cores.map(c=>[c.team,c]))
@@ -87,6 +88,7 @@ export function attackers(){return bots.filter(b=>b.hp&&(b.target===home||b.targ
 function guard(){me.target=attackers().sort((a,b)=>Number(b.target===me)-Number(a.target===me)||a.hp-b.hp)[0]}
 export function command(t?:Unit){
  if(!me.hp||t&&!enemy(t))return
+ if(multiplayer){send(t?'attack':'defend',t?.id);return}
  state.defend=!t
  if(t)me.target=t
  else guard()
@@ -128,4 +130,87 @@ export function step(){
   const b=pick(bots.filter(b=>b.hp&&b.target?.core&&b.target.hp))
   if(b)log(names[b.team]+' → '+names[b.target!.team])
  }
+}
+
+type RemoteUnit={id:number,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number}
+type Frame={tick:number,you?:number,units:RemoteUnit[],removed?:number[]}
+export const network={connected:false,ready:false}
+const positions=new Map(cores.map(c=>[c.team,bots.filter(b=>b.team===c.team).map(b=>b.pos)]))
+const byId=new Map<number,Unit>()
+let socket:WebSocket|undefined
+
+function receive(frame:Frame){
+ const first=!!frame.you
+ if(first){
+  byId.clear()
+  me.id=frame.you!
+  bots.length=0
+  state.events=[]
+  network.connected=network.ready=true
+  log('Связь с сервером установлена','own')
+ }
+ if(frame.tick<state.tick&&!first)log('Начался новый раунд','own')
+ state.tick=frame.tick
+ for(const id of frame.removed??[])byId.delete(id)
+ for(const d of frame.units){
+  const human=d.id>=4821
+  const core=coreOf.get(d.team)!
+  const points=positions.get(d.team)!
+  const unit=byId.get(d.id)??(d.id<0?core:d.id===me.id?me:{
+   id:d.id,team:d.team,pos:points[human?(1+d.id%(Math.max(1,points.length-1)))%points.length:0],
+   hp:100,max:100,core:false,revive:0
+  } as Unit)
+  if(!first){
+   if(unit.hp&&!d.hp&&unit.core)log(names[d.team]+' — сервер отключён')
+   if(unit.hp&&!d.hp&&unit===me)log('Ваша нода уничтожена')
+   if(d.target===me.id&&unit.target!==me)log('Вас атакует №'+d.id)
+   if(human&&unit!==me&&d.online&&!unit.online)log('В сети №'+d.id+' · '+names[d.team],'own')
+  }
+  Object.assign(unit,{id:d.id,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0})
+  if(unit===me){
+   home=core
+   unit.pos=points[(1+d.id%Math.max(1,points.length-1))%points.length]
+   if(!first&&(d.kills??0)>state.kills)log('Противник уничтожен','own')
+   state.defend=!!d.defend
+   state.damage=d.damage??0
+   state.kills=d.kills??0
+  }
+  byId.set(d.id,unit)
+ }
+ for(const d of frame.units){
+  const u=byId.get(d.id)!
+  const target=byId.get(d.target??0)
+  if(u===me&&target&&target!==u.target)log('Ваша цель — '+label(target),'own')
+  u.target=target
+ }
+ bots.splice(0,bots.length,...[...byId.values()].filter(u=>!u.core&&u!==me))
+ players.splice(0,players.length,me,...bots)
+}
+function send(action:string,target?:number){
+ if(socket?.readyState===WebSocket.OPEN&&network.connected)socket.send(JSON.stringify({action,target}))
+}
+export function respawn(){
+ if(multiplayer)send('respawn')
+ else {me.hp=100;command()}
+}
+export function connect(refresh:()=>void){
+ let closed=false,retry=0,timer=0
+ function open(){
+  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+  socket=ws
+  ws.onmessage=e=>{
+   if(closed)return
+   receive(JSON.parse(e.data))
+   retry=0
+   refresh()
+  }
+  ws.onclose=()=>{
+   if(closed)return
+   network.connected=false
+   refresh()
+   timer=window.setTimeout(open,Math.min(10000,500*2**retry++))
+  }
+ }
+ open()
+ return ()=>{closed=true;clearTimeout(timer);socket?.close()}
 }

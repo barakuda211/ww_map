@@ -1,0 +1,11 @@
+*
+!package*.json
+!*.tsx
+!*.ts
+!*.css
+!index.html
+!tsconfig.json
+!go.mod
+!go.sum
+!backend/
+!backend/**

@@ -8,11 +8,11 @@ const view=new OrthographicView({id:'world'})
 const fit=()=>Math.log2(Math.min(innerWidth/365,(innerHeight-132)/181))
 const initial=()=>({target:[3,-18,0] as [number,number,number],zoom:fit()})
 const green:Color=[39,242,174],red:Color=[255,79,98],purple:Color=[178,117,255]
-const tint=(d:Unit)=>rogue(d)?purple:d.team==='RU'?green:red
+const tint=(d:Unit)=>rogue(d)?purple:d.team===me.team?green:red
 const main='RU US BR CA MX AU DE ZA EG IN JP CN AR ID TR GB ES NG IR KZ SA KR'.split(' ')
 const outline=land.map(l=>l.polygon.filter(([x])=>Math.abs(x)<180)).filter(p=>p.length>1)
 const borders=new PathLayer({id:'borders',data:outline,getPath:p=>p,getColor:[64,107,143,175],getWidth:1,widthUnits:'pixels'})
-const zones=new SolidPolygonLayer({id:'world-land',data:land,getPolygon:d=>d.polygon,getFillColor:d=>d.code==='RU'?[18,68,70]:[21,43,65],pickable:true})
+const zones=()=>new SolidPolygonLayer({id:'world-land',data:land,updateTriggers:{getFillColor:me.team},getPolygon:d=>d.polygon,getFillColor:d=>d.code==='RU'?[18,68,70]:[21,43,65],pickable:true})
 function beams(canvas:HTMLCanvasElement,v:ReturnType<typeof initial>,speed:number){
  const ctx=canvas.getContext('2d')!
  let frame=0,prev=performance.now(),time=state.tick
@@ -23,12 +23,12 @@ function beams(canvas:HTMLCanvasElement,v:ReturnType<typeof initial>,speed:numbe
   time+=(now-prev)*speed/1000;prev=now
   ctx.clearRect(0,0,w,h)
   const focus=me.target
-  const lines=bots.filter((b,i)=>b.hp&&b.target?.hp&&(b.target===home||b.target===me||i%Math.max(1,Math.floor(148/Math.min(k,5)*2))===0))
+  const lines=bots.filter((b,i)=>b.hp&&b.target?.hp&&(b.human||b.target===home||b.target===me||i%Math.max(1,Math.floor(148/Math.min(k,5)*2))===0))
   if(me.hp&&focus?.hp)lines.push(me)
   for(const b of lines){
    const t=b.target!,[x,y]=xy(b),[a,c]=xy(t),len=Math.hypot(a-x,c-y)
    if(len<5||Math.min(x,a)>w||Math.max(x,a)<0||Math.min(y,c)>h+200||Math.max(y,c)<0)continue
-   const own=b===me,col=own?'#59efff':b.team==='RU'?'#38efaf':rogue(b)?'#bb77ff':'#ff5169'
+   const own=b===me,col=own?'#59efff':b.team===me.team?'#38efaf':rogue(b)?'#bb77ff':'#ff5169'
    const mx=(x+a)/2,my=(y+c)/2-Math.min(len*.29,115)
    ctx.strokeStyle=col;ctx.lineWidth=own?2:1.15;ctx.globalAlpha=own?.98:t===home?.68:.48
    ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(mx,my,a,c);ctx.stroke()
@@ -70,9 +70,9 @@ export default function World({speed,refresh}:{speed:number,refresh:()=>void}){
  return <>
  <DeckGL views={view} viewState={{...v,minZoom:fit()-.5,maxZoom:fit()+6}} controller={{doubleClickZoom:false}}
  onViewStateChange={({viewState:s})=>set({zoom:s.zoom as number,target:s.target as [number,number,number]})}
- layers={[zones,borders,dots('halo',live,v.zoom>fit()+1?5:3.4,.065),dots('nodes',live,v.zoom>fit()+1?2.7:1.55,1),dots('rings',servers,6.2,1,true),dots('centers',servers,2.6,1),dots('me',me.hp?[me]:[],3,1)]}
+ layers={[zones(),borders,dots('halo',live,v.zoom>fit()+1?5:3.4,.065),dots('nodes',live,v.zoom>fit()+1?2.7:1.55,1),dots('rings',servers,6.2,1,true),dots('centers',servers,2.6,1),dots('humans',live.filter(u=>u.human&&u!==me),5,1),dots('me',me.hp?[me]:[],3,1)]}
  pickingRadius={2} getCursor={({isHovering,isDragging})=>isDragging?'grabbing':isHovering?'pointer':'grab'}
- getTooltip={({object})=>{const u=resolve(object);return u?{text:label(u)+'  ·  '+u.hp+' HP'+(enemy(u)?'  ·  Атаковать':u===home?'  ·  Защищать':''),style:{backgroundColor:'#091824',color:'#e4faff',fontSize:'13px',border:'1px solid #33516b',borderRadius:'6px'}}:null}}
+ getTooltip={({object})=>{const u=resolve(object);return u?{text:(u.human?'Игрок ':u.id>0?'Нода ':'')+label(u)+'  ·  '+u.hp+' HP'+(enemy(u)?'  ·  Атаковать':u===home?'  ·  Защищать':''),style:{backgroundColor:'#091824',color:'#e4faff',fontSize:'13px',border:'1px solid #33516b',borderRadius:'6px'}}:null}}
  onClick={({object})=>{const u=resolve(object);if(u===home&&!rogue(me))command();else if(u&&enemy(u))command(u);refresh()}}/>
  <canvas className="beams" ref={canvas}/>
  <div className="tools">

@@ -58,3 +58,9 @@ article button:first-child{float:right}h2{margin:0}p{color:#bccedf}
  .panel{bottom:12px;left:3vw;width:94vw;padding:12px 15px}
  .tools{top:28%}.tools button{width:33px;height:33px}
 }
+
+.rivals{max-height:105px;overflow:auto;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.panel .rivals button{justify-content:space-between;font-size:12px;color:#ff95a4;background:#281e2a;border-color:#563343;margin:3px 0;padding:0 10px}
+.rivals span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left}
+.connection,article a{color:var(--cyan);font-size:13px}
+@media(max-width:680px){.rivals{max-height:76px}.connection{font-size:11px}}
