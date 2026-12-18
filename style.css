@@ -149,7 +149,7 @@ aside span:last-child:before{background:transparent;border:1.5px solid #9faec7;b
  .mini-board{width:156px;gap:4px;padding:7px 9px;font-size:11px}
  .mini-board b{font-size:10px}.mini-group{gap:1px}
  .mini-group>span{gap:4px}
- .mini-group>span:nth-child(n+3){display:none}
+
  .rivals{max-height:55px}
 }
 @media(max-width:760px){
@@ -160,6 +160,9 @@ aside span:last-child:before{background:transparent;border:1.5px solid #9faec7;b
  button.server{max-width:53vw;line-height:1.1;font-size:11px;height:auto;min-height:31px;padding:4px 6px}
  .geo-credit{top:82px}
  .inspector{max-height:calc(100% - 165px)}
+}
+@media(max-height:640px),(max-width:760px) and (max-height:740px){
+ .mini-group>span:nth-child(n+3){display:none}
 }
 @media(max-height:560px){
  .panel{padding:9px 12px;bottom:6px}

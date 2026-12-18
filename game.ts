@@ -122,7 +122,7 @@ export function stopAttack(){
  if(multiplayer){send('stop');return}
  state.defend=false;me.target=undefined;me.pressure=0
  prune()
- log('Атака остановлена · Нода защищена','own')
+ log('Атака остановлена','own')
 }
 export function command(t?:Unit){
  if(!me.hp||t&&!enemy(t))return
