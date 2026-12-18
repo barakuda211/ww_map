@@ -1,3 +1,4 @@
+import words from './backend/words.json'
 import atlas from 'world-atlas/countries-110m.json'
 import botTeams from './backend/bots.json'
 import {feature} from 'topojson-client'
@@ -6,7 +7,7 @@ import iso from 'i18n-iso-countries'
 import ru from 'i18n-iso-countries/langs/ru.json'
 iso.registerLocale(ru)
 type XY=[number,number]
-export type Unit={id:number,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean,killer?:number,killerTeam?:string,pressure?:number}
+export type Unit={id:number,name?:string,team:string,pos:XY,hp:number,max:number,core:boolean,target?:Unit,revive:number,human?:boolean,online?:boolean,killer?:number,killerTeam?:string,pressure?:number}
 export const multiplayer=location.hostname!=='barakuda211.github.io' && !new URLSearchParams(location.search).has('demo')
 const topo=atlas as unknown as Topology<{countries:GeometryCollection}>
 const raw=feature(topo,topo.objects.countries).features
@@ -79,7 +80,8 @@ export const players=[me,...bots]
 export const coreOf=new Map(cores.map(c=>[c.team,c]))
 export const rogue=(u:Unit)=>!coreOf.get(u.team)?.hp
 export const enemy=(u:Unit)=>!!u.hp&&u!==me&&(rogue(me)?!u.core:u.team!==me.team)
-export const label=(u:Unit)=>u.core?names[u.team]:'№'+u.id+' · '+names[u.team]
+export const nodeName=(id:number)=>words[id%words.length]+'-'+String(id%10000).padStart(4,'0')
+export const label=(u:Unit)=>u.core?names[u.team]:(u.name??nodeName(u.id))+' · '+names[u.team]
 export const state={tick:0,defend:false,damage:0,kills:0,events:[] as {time:number,msg:string,kind:string}[]}
 function log(msg:string,kind='hit'){
  state.events.unshift({time:state.tick,msg,kind})
@@ -140,7 +142,7 @@ export function step(){
   else {
    t.killer=killer.id;t.killerTeam=killer.team
    t.target=undefined;t.revive=state.tick+60
-   if(killer===me){state.kills++;log('Вы уничтожили ноду №'+t.id,'own')}
+   if(killer===me){state.kills++;log('Вы уничтожили ноду '+nodeName(t.id),'own')}
    if(t===me)log('Ваша нода уничтожена')
   }
  }
@@ -152,7 +154,7 @@ export function step(){
  }
 }
 
-type RemoteUnit={id:number,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number,killer?:number,killerTeam?:string,pressure?:number}
+type RemoteUnit={id:number,coords?:XY,name?:string,team:string,hp:number,target?:number,revive?:number,online?:boolean,defend?:boolean,damage?:number,kills?:number,killer?:number,killerTeam?:string,pressure?:number}
 type Frame={tick:number,you?:number,units:RemoteUnit[],removed?:number[]}
 export const network={connected:false,ready:false}
 const byId=new Map<number,Unit>()
@@ -181,13 +183,14 @@ function receive(frame:Frame){
   if(!first){
    if(unit.hp&&!d.hp&&unit.core)log(names[d.team]+' — сервер отключён')
    if(unit.hp&&!d.hp&&unit===me)log('Ваша нода уничтожена')
-   if(d.target===me.id&&unit.target!==me)log('Вас атакует №'+d.id)
-   if(human&&unit!==me&&d.online&&!unit.online)log('В сети №'+d.id+' · '+names[d.team],'own')
+   if(d.target===me.id&&unit.target!==me)log('Вас атакует '+nodeName(d.id))
+   if(human&&unit!==me&&d.online&&!unit.online)log('В сети '+nodeName(d.id)+' · '+names[d.team],'own')
   }
-  Object.assign(unit,{id:d.id,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0,killer:d.killer,killerTeam:d.killerTeam,pressure:d.pressure??0})
+  if(d.coords)unit.pos=project(...d.coords)
+  Object.assign(unit,{id:d.id,name:d.name,hp:d.hp,team:d.team,human,online:!!d.online,revive:d.revive??0,killer:d.killer,killerTeam:d.killerTeam,pressure:d.pressure??0})
   if(unit===me){
    home=core
-   unit.pos=position(d.team,d.id)
+   if(!d.coords)unit.pos=position(d.team,d.id)
    if(!first&&(d.kills??0)>state.kills)log('Противник уничтожен','own')
    state.defend=!!d.defend
    state.damage=d.damage??0

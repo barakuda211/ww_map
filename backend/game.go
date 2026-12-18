@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 )
 
 //go:embed teams.txt
@@ -32,6 +33,8 @@ const (
 type unit struct {
 	ID               int    `json:"id"`
 	Team             string `json:"team"`
+	Name             string `json:"name,omitempty"`
+	Coords           *point `json:"coords,omitempty"`
 	HP               int    `json:"hp"`
 	Target           int    `json:"target,omitempty"`
 	Revive           int    `json:"revive,omitempty"`
@@ -54,11 +57,22 @@ type world struct {
 	Units    map[int]*unit `json:"units"`
 	cores    map[string]*unit
 	sessions map[string]*unit
+	dormant  map[string]profile
 	next     int
+}
+
+const profileTTL = 30 * 24 * time.Hour
+
+type profile struct {
+	ID     int
+	Team   string
+	Coords *point
+	Until  int64
 }
 
 func newWorld() *world {
 	w := &world{Units: map[int]*unit{}, cores: map[string]*unit{}, sessions: map[string]*unit{}, next: humanStart}
+	w.dormant = make(map[string]profile)
 	for i, t := range teams {
 		c := &unit{ID: -1 - i, Team: t, HP: coreHP}
 		w.Units[c.ID] = c
@@ -70,18 +84,55 @@ func newWorld() *world {
 			target = (target + 1) % len(teams)
 		}
 		b := &unit{ID: 1000 + i, Team: t, HP: maxHP, Target: -1 - target}
+		b.Name = nodeName(b.ID)
 		w.Units[b.ID] = b
 	}
 	return w
 }
 func (w *world) join(key string) *unit {
+	return w.joinCountry(key, "")
+}
+func (w *world) joinCountry(key, country string) *unit {
 	if p := w.sessions[key]; p != nil {
+		// Old snapshots predate GeoIP. Migrate once without resetting combat stats.
+		if p.Coords == nil {
+			if w.cores[country] != nil {
+				p.Team = country
+			}
+			p.Coords = randomPoint(p.Team)
+			for _, u := range w.Units {
+				if (u == p || u.Target == p.ID) && !w.valid(u, w.Units[u.Target]) {
+					u.Target = 0
+					u.Pressure = 0
+				}
+			}
+			if w.cores[p.Team].HP == 0 {
+				p.Defend = false
+			}
+		}
 		return p
 	}
 	if len(w.sessions) >= 1000 {
 		return nil
 	}
-	// Balance the number of humans, preserving the preferred order on ties.
+	saved := w.dormant[key]
+	delete(w.dormant, key)
+	if saved.Until > time.Now().Unix() {
+		p := &unit{ID: saved.ID, Name: nodeName(saved.ID), Team: saved.Team, Coords: saved.Coords, HP: maxHP, expires: w.Tick + 30}
+		w.sessions[key] = p
+		w.Units[p.ID] = p
+		return p
+	}
+	if w.cores[country] == nil {
+		country = w.balancedCountry()
+	}
+	p := &unit{ID: w.next, Name: nodeName(w.next), Team: country, Coords: randomPoint(country), HP: maxHP, expires: w.Tick + 30}
+	w.next++
+	w.sessions[key] = p
+	w.Units[p.ID] = p
+	return p
+}
+func (w *world) balancedCountry() string {
 	counts := map[string]int{}
 	for _, p := range w.sessions {
 		counts[p.Team]++
@@ -94,11 +145,7 @@ func (w *world) join(key string) *unit {
 			best = counts[t]
 		}
 	}
-	p := &unit{ID: w.next, Team: team, HP: maxHP, expires: w.Tick + 30}
-	w.next++
-	w.sessions[key] = p
-	w.Units[p.ID] = p
-	return p
+	return team
 }
 func (w *world) valid(p, t *unit) bool {
 	if p.HP == 0 || t == nil || t.HP == 0 || t == p {
@@ -163,6 +210,9 @@ func (w *world) step() {
 	w.Tick++
 	for k, p := range w.sessions {
 		if !p.Online && p.expires <= w.Tick {
+			if p.Coords != nil {
+				w.dormant[k] = profile{p.ID, p.Team, p.Coords, time.Now().Add(profileTTL - offlineLifetime*time.Second).Unix()}
+			}
 			delete(w.Units, p.ID)
 			delete(w.sessions, k)
 		}
@@ -241,8 +291,9 @@ func (w *world) step() {
 		fresh := newWorld()
 		fresh.next = w.next
 		fresh.sessions = w.sessions
+		fresh.dormant = w.dormant
 		for _, p := range w.sessions {
-			*p = unit{ID: p.ID, Team: p.Team, HP: maxHP, Online: p.Online, sockets: p.sockets, expires: max(0, p.expires-w.Tick)}
+			*p = unit{ID: p.ID, Name: p.Name, Coords: p.Coords, Team: p.Team, HP: maxHP, Online: p.Online, sockets: p.sockets, expires: max(0, p.expires-w.Tick)}
 			fresh.Units[p.ID] = p
 		}
 		*w = *fresh

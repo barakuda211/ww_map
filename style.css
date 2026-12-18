@@ -95,3 +95,10 @@ button.server{pointer-events:auto;padding:0 12px;top:10px}
  .connection{padding:5px 8px}
  .death{top:65px}
 }
+.geo-credit{position:absolute;z-index:2;left:2.2vw;top:44px;font-size:11px;color:#97aec8;text-decoration:none}
+.geo-credit:hover{text-decoration:underline}
+.panel .line em,.panel .target b{min-width:0;overflow-wrap:anywhere;text-align:right}
+.panel .line b,.panel .line small{flex-shrink:0}
+.panel .target b{flex-shrink:1;text-align:left}
+.panel .line{gap:8px}
+@media(max-width:760px){.geo-credit{top:70px;right:3vw;left:auto}}

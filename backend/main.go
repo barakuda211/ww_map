@@ -102,11 +102,13 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 		key = cookie.Value
 	}
 	h.Lock()
-	if h.game.sessions[sessionKey(key)] == nil {
+	hash := sessionKey(key)
+	if h.game.sessions[hash] == nil && h.game.dormant[hash].Until <= time.Now().Unix() {
 		key = rand.Text()
+		hash = sessionKey(key)
 	}
 	h.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: "nodewar_session", Value: key, Path: "/ws", MaxAge: 86400, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
+	http.SetCookie(w, &http.Cookie{Name: "nodewar_session", Value: key, Path: "/ws", MaxAge: int(profileTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -117,7 +119,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	out := make(chan []byte, 8)
 	h.Lock()
-	p := h.game.join(sessionKey(key))
+	p := h.game.joinCountry(hash, countryFor(r.RemoteAddr))
 	if p == nil || p.sockets >= 8 {
 		h.Unlock()
 		return

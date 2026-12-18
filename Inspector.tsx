@@ -1,5 +1,5 @@
 import {Crosshair,Server,Shield,Scan,Skull,X} from 'lucide-react'
-import {players,me,home,label,command,enemy,rogue,names,state,respawn,coreOf,type Unit} from './game'
+import {players,me,home,label,nodeName,command,enemy,rogue,names,state,respawn,coreOf,type Unit} from './game'
 
 export function DeathNotice({refresh}:{refresh:()=>void}){
  const wait=Math.max(0,me.revive-state.tick)
@@ -7,7 +7,7 @@ export function DeathNotice({refresh}:{refresh:()=>void}){
  const revenge=killer&&enemy(killer)
  return <section className="death" role="status">
   <b><Skull/>Нода уничтожена</b>
-  {me.killer&&<p>Последний удар · №{me.killer} · {names[me.killerTeam!]}</p>}
+  {me.killer&&<p>Последний удар · {nodeName(me.killer)} · {names[me.killerTeam!]}</p>}
   {wait>0?<strong>До возрождения · 0{Math.floor(wait/60)}:{String(wait%60).padStart(2,'0')}</strong>:<strong>Возрождение доступно</strong>}
   <div className="line">
    <button disabled={wait>0} onClick={()=>{respawn();refresh()}}>Возродиться</button>

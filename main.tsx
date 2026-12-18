@@ -6,7 +6,7 @@ import './style.css'
 import World from './World'
 import {DeathNotice,Inspector} from './Inspector'
 import type {Unit} from './game'
-import {state,step,players,me,home,label,attackers,command,cores,rogue,multiplayer,network,connect,respawn,names,enemy} from './game'
+import {state,step,players,me,home,label,nodeName,attackers,command,cores,rogue,multiplayer,network,connect,respawn,names,enemy} from './game'
 const clock=(s:number)=>new Date(s*1000).toISOString().slice(11,19)
 function App(){
  const [,refresh]=useReducer(x=>x+1,0)
@@ -42,12 +42,13 @@ function App(){
  {selected&&<Inspector unit={selected} select={select} refresh={refresh}/>}
  {!me.hp&&<DeathNotice refresh={refresh}/>}
  <aside><span>Свои</span><span>Враги</span><span>Независимые</span><span>Сервер</span></aside>
+ {multiplayer&&<a className="geo-credit" href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>}
  <section className="panel">
  {multiplayer&&<div className="rivals">
  {rivals.length===0?<small>Других игроков в сети пока нет</small>:rivals.map(p=><button key={p.id} disabled={!me.hp||!enemy(p)||!network.connected} onClick={()=>command(p)}>
  <span>{p.target===me?'⚠ ':''}{label(p)}</span><span>{p.hp} HP · {!p.hp?'Выбыл':!enemy(p)?'Свой':p===target?'Цель':'Атака'}</span>
  </button>)}</div>}
- <div className="line"><b><Scan/> Моя нода <small>#{me.id}</small></b><em>{independent?'Независимая':names[me.team]}</em></div>
+ <div className="line"><b title={`Моя нода #${me.id}`}><Scan/>{me.name??nodeName(me.id)}</b><em>{independent?'Независимая':names[me.team]}</em></div>
  <div className="line hp"><strong>{me.hp} <small>/ 100 HP</small></strong><div><div style={{width:me.hp+'%'}}/></div></div>
  <div className="line target"><b><Crosshair/>{target?label(target):state.defend?'На страже':'Выберите цель'}</b><small>{target?target.hp.toLocaleString('ru')+' HP':''}</small></div>
  <div className="line numbers"><span>Урон <strong>{state.damage}</strong></span><span>Уничтожено <strong>{state.kills}</strong></span></div>

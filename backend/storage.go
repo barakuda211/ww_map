@@ -23,10 +23,11 @@ type snapshot struct {
 	Next     int
 	Units    map[int]*unit
 	Sessions map[string]sessionState
+	Dormant  map[string]profile
 }
 
 func (w *world) snapshot() ([]byte, error) {
-	s := snapshot{1, w.Tick, w.next, w.Units, make(map[string]sessionState, len(w.sessions))}
+	s := snapshot{1, w.Tick, w.next, w.Units, make(map[string]sessionState, len(w.sessions)), w.dormant}
 	for key, u := range w.sessions {
 		expires := u.expires
 		if u.Online {
@@ -50,6 +51,9 @@ func restore(data []byte) (*world, error) {
 			return nil, fmt.Errorf("invalid unit %d", id)
 		}
 		u.Online = false
+		if id > 0 {
+			u.Name = nodeName(id)
+		}
 		u.lastTarget = u.Target
 	}
 	for team, c := range w.cores {
@@ -62,6 +66,15 @@ func restore(data []byte) (*world, error) {
 	w.Units = s.Units
 	w.Tick = s.Tick
 	w.next = s.Next
+	for key, p := range s.Dormant {
+		if p.Until <= time.Now().Unix() {
+			continue
+		}
+		if p.ID < humanStart || p.ID >= w.next || p.Coords == nil || w.cores[p.Team] == nil || w.Units[p.ID] != nil {
+			return nil, errors.New("invalid profile")
+		}
+		w.dormant[key] = p
+	}
 	for key, session := range s.Sessions {
 		p := w.Units[session.ID]
 		if p == nil || p.ID < humanStart || p.ID >= w.next {
@@ -108,13 +121,24 @@ func (h *hub) checkpoints(ctx context.Context, db *sql.DB, done chan struct{}) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	previous := -1
+	var nextCleanup time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case at := <-ticker.C:
 			h.Lock()
 			tick := h.game.Tick
+			if !at.Before(nextCleanup) {
+				nextCleanup = at.Add(time.Minute)
+				now := time.Now().Unix()
+				for key, p := range h.game.dormant {
+					if p.Until <= now {
+						delete(h.game.dormant, key)
+						previous = -1
+					}
+				}
+			}
 			h.Unlock()
 			if tick == previous {
 				continue
